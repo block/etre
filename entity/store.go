@@ -73,8 +73,12 @@ func (s store) ReadEntity(ctx context.Context, entityType string, entityId strin
 	if err != nil {
 		return nil, s.dbError(ctx, err, "invalid-query")
 	}
+	filter, err := buildFilter(q)
+	if err != nil {
+		return nil, err
+	}
 
-	result := c.FindOne(ctx, Filter(q), options.FindOne().SetProjection(p))
+	result := c.FindOne(ctx, filter, options.FindOne().SetProjection(p))
 	if err := result.Err(); err != nil {
 		nfe := mongo.ErrNoDocuments
 		if errors.Is(err, nfe) {
@@ -100,6 +104,17 @@ func (s store) StreamEntities(ctx context.Context, entityType string, q query.Qu
 		panic("invalid entity type passed to StreamEntities: " + entityType)
 	}
 
+	// Build and validate the MongoDB filter before launching the worker goroutine so
+	// invalid predicates (e.g. _id>1) return a ValidationError instead of panicking
+	// outside the HTTP handler's recovery boundary.
+	filter, err := buildFilter(q)
+	if err != nil {
+		ch := make(chan EntityResult, 1)
+		ch <- EntityResult{Err: err}
+		close(ch)
+		return ch
+	}
+
 	ch := make(chan EntityResult, 2*int32(s.config.BatchSize))
 	go func() {
 		defer close(ch)
@@ -108,27 +123,10 @@ func (s store) StreamEntities(ctx context.Context, entityType string, q query.Qu
 		// "es -u node.metacluster zone=pd" returns a list of unique metacluster names.
 		// This is 10x faster than "es node.metacluster zone=pd | sort -u".
 		if len(f.ReturnLabels) == 1 && f.Distinct {
-			dr := c.Distinct(ctx, f.ReturnLabels[0], Filter(q))
-			if err := dr.Err(); err != nil {
-				nfe := mongo.ErrNoDocuments
-				if errors.Is(err, nfe) {
-					// No documents found, return to close the channel
-					return
-				}
-				s.writeErrToChannel(ctx, ch, s.dbError(ctx, err, "db-query-distinct"))
-				return
-			}
-
-			var values []string
-			err := dr.Decode(&values)
+			values, err := s.distinctValues(ctx, c, filter, f)
 			if err != nil {
-				s.writeErrToChannel(ctx, ch, s.dbError(ctx, err, "db-query-distinct"))
+				s.writeErrToChannel(ctx, ch, err)
 				return
-			}
-			// Distinct doesn't return a cursor, so we just have to loop and send the results.
-			// MongoDB's distinct command doesn't support a limit option, so we apply it here.
-			if f.Limit > 0 && int64(len(values)) > f.Limit {
-				values = values[:f.Limit]
 			}
 			for _, v := range values {
 				s.writeEntityToChannel(ctx, ch, etre.Entity{f.ReturnLabels[0]: v})
@@ -155,12 +153,12 @@ func (s store) StreamEntities(ctx context.Context, entityType string, q query.Qu
 		if f.Limit > 0 {
 			opts.SetLimit(f.Limit)
 		}
-		cursor, err := c.Find(ctx, Filter(q), opts)
+		cursor, err := c.Find(ctx, filter, opts)
 		if err != nil {
 			s.writeErrToChannel(ctx, ch, s.dbError(ctx, err, "db-query"))
 			return
 		}
-		defer cursor.Close(ctx)
+		defer closeCursor(ctx, cursor)
 
 		// Stream results
 		for cursor.Next(ctx) {
@@ -178,6 +176,37 @@ func (s store) StreamEntities(ctx context.Context, entityType string, q query.Qu
 		}
 	}()
 	return ch
+}
+
+func (s store) distinctValues(ctx context.Context, c *mongo.Collection, filter bson.M, f etre.QueryFilter) ([]interface{}, error) {
+	dr := c.Distinct(ctx, f.ReturnLabels[0], filter)
+	if err := dr.Err(); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, nil
+		}
+		return nil, s.dbError(ctx, err, "db-query-distinct")
+	}
+
+	var values []interface{}
+	if err := dr.Decode(&values); err != nil {
+		return nil, s.dbError(ctx, err, "db-query-distinct")
+	}
+	// Distinct doesn't return a cursor, so MongoDB doesn't support a limit option;
+	// apply it to the decoded values here.
+	if f.Limit > 0 && int64(len(values)) > f.Limit {
+		values = values[:f.Limit]
+	}
+	return values, nil
+}
+
+const cursorCloseTimeout = 5 * time.Second
+
+// closeCursor closes a MongoDB cursor using a bounded non-canceled context so
+// killCursors can still be sent after the query context times out or is canceled.
+func closeCursor(ctx context.Context, cursor *mongo.Cursor) {
+	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cursorCloseTimeout)
+	defer cancel()
+	_ = cursor.Close(closeCtx)
 }
 
 func (s store) writeEntityToChannel(ctx context.Context, ch chan EntityResult, entity etre.Entity) {
@@ -281,12 +310,17 @@ func (s store) UpdateEntities(ctx context.Context, wo WriteOp, q query.Query, pa
 		panic("invalid entity type passed to UpdateEntities: " + wo.EntityType)
 	}
 
+	filter, err := buildFilter(q)
+	if err != nil {
+		return nil, err
+	}
+
 	fopts := options.Find().SetProjection(bson.M{"_id": 1})
-	cursor, err := c.Find(ctx, Filter(q), fopts)
+	cursor, err := c.Find(ctx, filter, fopts)
 	if err != nil {
 		return nil, s.dbError(ctx, err, "db-query")
 	}
-	defer cursor.Close(ctx)
+	defer closeCursor(ctx, cursor)
 
 	// diffs is a slice made up of a diff for each doc updated
 	diffs := []etre.Entity{}
@@ -363,10 +397,15 @@ func (s store) DeleteEntities(ctx context.Context, wo WriteOp, q query.Query) ([
 		panic("invalid entity type passed to DeleteEntities: " + wo.EntityType)
 	}
 
+	filter, err := buildFilter(q)
+	if err != nil {
+		return nil, err
+	}
+
 	deleted := []etre.Entity{}
 	for {
 		var old etre.Entity
-		err := c.FindOneAndDelete(ctx, Filter(q)).Decode(&old)
+		err := c.FindOneAndDelete(ctx, filter).Decode(&old)
 		if err != nil {
 			if err == mongo.ErrNoDocuments {
 				break
