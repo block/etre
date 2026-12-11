@@ -54,6 +54,14 @@ var operatorMap = map[string]string{
 
 // Filter translates a query.Query into a mongo-driver filter paramter.
 func Filter(q query.Query) bson.M {
+	filter, err := buildFilter(q)
+	if err != nil {
+		panic(err.Error())
+	}
+	return filter
+}
+
+func buildFilter(q query.Query) (bson.M, error) {
 	filter := bson.M{}
 	for _, p := range q.Predicates {
 		switch p.Operator {
@@ -62,29 +70,38 @@ func Filter(q query.Query) bson.M {
 		case "notexists":
 			filter[p.Label] = bson.M{"$exists": false}
 		default:
-			if p.Label == etre.META_LABEL_ID {
-				switch p.Value.(type) {
-				case string:
-					id, _ := bson.ObjectIDFromHex(p.Value.(string))
-					filter[p.Label] = bson.M{operatorMap[p.Operator]: id}
-				case []string:
-					vals := p.Value.([]string)
-					oids := make([]bson.ObjectID, len(vals))
-					for i, v := range vals {
-						oids[i], _ = bson.ObjectIDFromHex(v)
-					}
-					filter[p.Label] = bson.M{operatorMap[p.Operator]: oids}
-				case bson.ObjectID:
-					filter[p.Label] = bson.M{operatorMap[p.Operator]: p.Value}
-				default:
-					panic(fmt.Sprintf("invalid _id value type: %T", p.Value))
-				}
-			} else {
-				filter[p.Label] = bson.M{operatorMap[p.Operator]: p.Value}
+			val, err := filterValue(p)
+			if err != nil {
+				return nil, err
 			}
+			filter[p.Label] = bson.M{operatorMap[p.Operator]: val}
 		}
 	}
-	return filter
+	return filter, nil
+}
+
+func filterValue(p query.Predicate) (interface{}, error) {
+	if p.Label != etre.META_LABEL_ID {
+		return p.Value, nil
+	}
+	switch v := p.Value.(type) {
+	case string:
+		id, _ := bson.ObjectIDFromHex(v)
+		return id, nil
+	case []string:
+		oids := make([]bson.ObjectID, len(v))
+		for i, s := range v {
+			oids[i], _ = bson.ObjectIDFromHex(s)
+		}
+		return oids, nil
+	case bson.ObjectID:
+		return v, nil
+	default:
+		return nil, ValidationError{
+			Err:  fmt.Errorf("invalid _id value type: %T", p.Value),
+			Type: "invalid-query",
+		}
+	}
 }
 
 const dupeKeyCode = 11000

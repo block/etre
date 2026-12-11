@@ -3,8 +3,11 @@
 package api_test
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"testing"
@@ -12,10 +15,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/square/etre"
 	"github.com/square/etre/api"
 	"github.com/square/etre/auth"
+	"github.com/square/etre/config"
 	"github.com/square/etre/entity"
 	"github.com/square/etre/metrics"
 	"github.com/square/etre/query"
@@ -464,6 +469,120 @@ func TestResponseCompression(t *testing.T) {
 
 	// Make sure content type is correct
 	assert.Equal(t, "application/json", res.Header.Get("Content-Type"))
+}
+
+func TestQueryErrorsInvalidIDPredicate(t *testing.T) {
+	// End-to-end check with the real entity.Store: _id>1 must return HTTP 400
+	// instead of panicking in an unrecovered worker goroutine.
+	realStore := entity.NewStore(
+		map[string]*mongo.Collection{entityType: nil},
+		nil,
+		config.EntityConfig{Types: []string{entityType}, BatchSize: 10},
+	)
+	store := mock.EntityStore{
+		StreamEntitiesFunc: realStore.StreamEntities,
+	}
+	server := setup(t, defaultConfig, store)
+	defer server.ts.Close()
+
+	etreurl := server.url + etre.API_ROOT + "/entities/" + entityType +
+		"?query=" + url.QueryEscape("_id>1")
+
+	var gotError etre.Error
+	statusCode, err := test.MakeHTTPRequest("GET", etreurl, nil, &gotError)
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusBadRequest, statusCode)
+	assert.Equal(t, "invalid-query", gotError.Type)
+	assert.Contains(t, gotError.Message, "invalid _id value type: int")
+	assert.Contains(t, server.metricsrec.Called, mock.MetricMethodArgs{
+		Method: "Inc", Metric: metrics.ClientError, IntVal: 1,
+	})
+}
+
+func TestQueryErrorsContextDeadlineWithoutDbError(t *testing.T) {
+	// When StreamEntities closes its channel on ctx.Done() without emitting a
+	// DbError, the handler must still classify context.DeadlineExceeded as a
+	// query timeout (HTTP 503 + metrics.QueryTimeout), not HTTP 500 + APIError.
+	store := mock.EntityStore{
+		StreamEntitiesFunc: func(ctx context.Context, entityType string, q query.Query, f etre.QueryFilter) <-chan entity.EntityResult {
+			ch := make(chan entity.EntityResult)
+			go func() {
+				defer close(ch)
+				<-ctx.Done()
+			}()
+			return ch
+		},
+	}
+	server := setup(t, defaultConfig, store)
+	defer server.ts.Close()
+
+	etreurl := server.url + etre.API_ROOT + "/entities/" + entityType +
+		"?query=" + url.QueryEscape("a=b")
+	req, err := http.NewRequest("GET", etreurl, nil)
+	require.NoError(t, err)
+	req.Header.Set(etre.QUERY_TIMEOUT_HEADER, "50ms")
+
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer res.Body.Close()
+
+	var gotError etre.Error
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&gotError))
+
+	assert.Equal(t, http.StatusServiceUnavailable, res.StatusCode)
+	assert.Equal(t, "db-query", gotError.Type)
+	assert.Equal(t, context.DeadlineExceeded.Error(), gotError.Message)
+	assert.Contains(t, server.metricsrec.Called, mock.MetricMethodArgs{
+		Method: "Inc", Metric: metrics.QueryTimeout, IntVal: 1,
+	})
+	assert.NotContains(t, server.metricsrec.Called, mock.MetricMethodArgs{
+		Method: "Inc", Metric: metrics.APIError, IntVal: 1,
+	})
+}
+
+func TestQueryErrorsMidStreamGzipDoesNotCorruptStream(t *testing.T) {
+	// If a DB error occurs after streaming has started with gzip enabled, the
+	// handler must not inject raw uncompressed JSON into the gzip stream.
+	store := mock.EntityStore{
+		StreamEntitiesFunc: func(ctx context.Context, entityType string, q query.Query, f etre.QueryFilter) <-chan entity.EntityResult {
+			ch := make(chan entity.EntityResult, 2)
+			ch <- entity.EntityResult{Entity: testEntitiesWithObjectIDs[0]}
+			ch <- entity.EntityResult{Err: entity.DbError{Err: fmt.Errorf("mid-stream failure"), Type: "db-read-cursor"}}
+			close(ch)
+			return ch
+		},
+	}
+	server := setup(t, defaultConfig, store)
+	defer server.ts.Close()
+
+	etreurl := server.url + etre.API_ROOT + "/entities/" + entityType +
+		"?query=" + url.QueryEscape("a=b")
+	req, err := http.NewRequest("GET", etreurl, nil)
+	require.NoError(t, err)
+	req.Header.Set("Accept-Encoding", "gzip")
+
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	res, err := client.Do(req)
+	require.NoError(t, err)
+	defer res.Body.Close()
+
+	assert.Equal(t, http.StatusOK, res.StatusCode)
+	assert.Equal(t, "gzip", res.Header.Get("Content-Encoding"))
+
+	gzr, err := gzip.NewReader(res.Body)
+	require.NoError(t, err)
+	defer gzr.Close()
+
+	body, err := io.ReadAll(gzr)
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "db-read-cursor")
+
+	var entities []etre.Entity
+	assert.Error(t, json.Unmarshal(body, &entities), "incomplete mid-stream JSON must fail to unmarshal")
+	assert.Contains(t, server.metricsrec.Called, mock.MetricMethodArgs{
+		Method: "Inc", Metric: metrics.DbError, IntVal: 1,
+	})
 }
 
 // fixLatencyMetric is a helper function that fixes the non-deterministic latency to ensure actual==expected for assertions.

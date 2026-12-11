@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -607,12 +608,12 @@ func (api *API) getEntitiesHandler(w http.ResponseWriter, r *http.Request) {
 
 		// Handle errors returned by the database
 		if e.Err != nil {
-			api.readError(rc, w, e.Err)
+			api.handleStreamReadError(rc, w, count > 0, e.Err)
 			return
 		}
 		// Handle context timeouts
 		if err := ctx.Err(); err != nil {
-			api.readError(rc, w, err)
+			api.handleStreamReadError(rc, w, count > 0, entity.DbError{Err: err, Type: "db-query"})
 			return
 		}
 
@@ -639,8 +640,7 @@ func (api *API) getEntitiesHandler(w http.ResponseWriter, r *http.Request) {
 		// encoder.Encode will add a newline, which is fine (nice for human readable output)
 		err = encoder.Encode(e.Entity)
 		if err != nil {
-			// api.readError will mangle the response, but if the encoder failed then the response is already mangled and there's not much else we can do.
-			api.readError(rc, w, err)
+			api.handleStreamReadError(rc, w, true, err)
 			log.Println("ERROR: Read error while encoding response: ", err)
 			return
 		}
@@ -658,7 +658,7 @@ func (api *API) getEntitiesHandler(w http.ResponseWriter, r *http.Request) {
 	// One final check of the context timeout. If the store closed the channel because the context was canceled,
 	// we want to return an error instead of partial results.
 	if err := ctx.Err(); err != nil {
-		api.readError(rc, w, err)
+		api.handleStreamReadError(rc, w, count > 0, entity.DbError{Err: err, Type: "db-query"})
 		return
 	}
 
@@ -1253,6 +1253,24 @@ func (api *API) changesHandler(w http.ResponseWriter, r *http.Request) {
 
 // Return error on read. Writes always return an etre.WriteResult by calling WriteResult.
 func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
+	httpStatus, ret := api.classifyReadError(rc, err)
+	w.WriteHeader(httpStatus)
+	json.NewEncoder(w).Encode(ret)
+}
+
+func (api *API) handleStreamReadError(rc *req, w http.ResponseWriter, started bool, err error) {
+	if !started {
+		api.readError(rc, w, err)
+		return
+	}
+	// Response headers and initial JSON output (and possibly gzip encoding) have
+	// already been written. Record metrics and log without writing headers or raw
+	// JSON into the active stream; omitting the closing ']' ensures clients fail
+	// JSON decoding rather than accepting partial results.
+	api.classifyReadError(rc, err)
+}
+
+func (api *API) classifyReadError(rc *req, err error) (int, interface{}) {
 	api.systemMetrics.Inc(metrics.Error, 1)
 	var httpStatus = http.StatusInternalServerError
 	var ret interface{}
@@ -1280,7 +1298,7 @@ func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
 		httpStatus = v.HTTPStatus
 	case entity.DbError:
 		dbErr := err.(entity.DbError)
-		if dbErr.Err == context.DeadlineExceeded {
+		if errors.Is(dbErr.Err, context.DeadlineExceeded) {
 			maybeInc(metrics.QueryTimeout, 1, rc.gm)
 		} else {
 			maybeInc(metrics.DbError, 1, rc.gm)
@@ -1296,9 +1314,7 @@ func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
 		maybeInc(metrics.APIError, 1, rc.gm)
 		httpStatus = http.StatusInternalServerError
 	}
-
-	w.WriteHeader(httpStatus)
-	json.NewEncoder(w).Encode(ret)
+	return httpStatus, ret
 }
 
 // Return an etre.WriteResult for all writes, successful of not. ids are the
