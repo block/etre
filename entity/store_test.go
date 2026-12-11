@@ -228,6 +228,34 @@ func TestStreamEntitiesFilterDistinctNoResult(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+func TestStreamEntitiesFilterDistinctNonStringValues(t *testing.T) {
+	store := setup(t, &mock.CDCStore{})
+	q, err := query.Translate("x")
+	require.NoError(t, err)
+
+	gotInt, err := readStream(store.StreamEntities(context.Background(), entityType, q, etre.QueryFilter{
+		ReturnLabels: []string{"x"},
+		Distinct:     true,
+	}))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []etre.Entity{
+		{"x": int64(2)},
+		{"x": int64(4)},
+		{"x": int64(6)},
+	}, gotInt)
+
+	gotIDs, err := readStream(store.StreamEntities(context.Background(), entityType, q, etre.QueryFilter{
+		ReturnLabels: []string{"_id"},
+		Distinct:     true,
+	}))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []etre.Entity{
+		{"_id": testNodes[0]["_id"]},
+		{"_id": testNodes[1]["_id"]},
+		{"_id": testNodes[2]["_id"]},
+	}, gotIDs)
+}
+
 func TestStreamEntitiesFilterReturnLabels(t *testing.T) {
 	// Test that etre.QueryFilter{ReturnLabels: []string{x}} returns only that
 	// label and not the others (y, z, bar, foo). We'll select/match by label y
