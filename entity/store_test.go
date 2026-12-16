@@ -228,6 +228,34 @@ func TestStreamEntitiesFilterDistinctNoResult(t *testing.T) {
 	assert.Empty(t, got)
 }
 
+func TestStreamEntitiesFilterDistinctNonStringValues(t *testing.T) {
+	store := setup(t, &mock.CDCStore{})
+	q, err := query.Translate("x")
+	require.NoError(t, err)
+
+	gotInt, err := readStream(store.StreamEntities(context.Background(), entityType, q, etre.QueryFilter{
+		ReturnLabels: []string{"x"},
+		Distinct:     true,
+	}))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []etre.Entity{
+		{"x": int64(2)},
+		{"x": int64(4)},
+		{"x": int64(6)},
+	}, gotInt)
+
+	gotIDs, err := readStream(store.StreamEntities(context.Background(), entityType, q, etre.QueryFilter{
+		ReturnLabels: []string{"_id"},
+		Distinct:     true,
+	}))
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []etre.Entity{
+		{"_id": testNodes[0]["_id"]},
+		{"_id": testNodes[1]["_id"]},
+		{"_id": testNodes[2]["_id"]},
+	}, gotIDs)
+}
+
 func TestStreamEntitiesFilterReturnLabels(t *testing.T) {
 	// Test that etre.QueryFilter{ReturnLabels: []string{x}} returns only that
 	// label and not the others (y, z, bar, foo). We'll select/match by label y
@@ -912,6 +940,69 @@ func TestStreamEntitiesLimitDistinct(t *testing.T) {
 	got, err := readStream(store.StreamEntities(context.Background(), entityType, q, f))
 	require.NoError(t, err)
 	assert.Len(t, got, 1)
+}
+
+func TestStreamEntitiesCancelClosesServerCursor(t *testing.T) {
+	// Canceling the query context mid-stream must still close the server-side
+	// MongoDB cursor via closeCursor's bounded non-canceled context.
+	setup(t, &mock.CDCStore{})
+
+	now := time.Now().UnixNano()
+	extra := make([]etre.Entity, 0, 20)
+	for i := int64(100); i < 120; i++ {
+		extra = append(extra, etre.Entity{
+			"_type":    entityType,
+			"_rev":     int64(0),
+			"x":        i,
+			"y":        "cursor-test",
+			"_created": now,
+			"_updated": now,
+		})
+	}
+	_, err := coll[entityType].InsertMany(context.Background(), docs(extra))
+	require.NoError(t, err)
+
+	q, err := query.Translate("y=cursor-test")
+	require.NoError(t, err)
+
+	before := openServerCursors(t, client)
+	smallBatchStore := entity.NewStore(coll, &mock.CDCStore{}, config.EntityConfig{
+		Types:     entityTypes,
+		BatchSize: 2,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	ch := smallBatchStore.StreamEntities(ctx, entityType, q, etre.QueryFilter{})
+
+	// Wait until the worker has opened a server cursor and blocked on the full
+	// buffered channel while additional batches remain on the server.
+	require.Eventually(t, func() bool {
+		return openServerCursors(t, client) > before
+	}, 5*time.Second, 10*time.Millisecond, "expected server cursor to be open before cancel")
+
+	cancel()
+	for range ch {
+	}
+
+	assert.Equal(t, before, openServerCursors(t, client), "server cursor must be closed after context cancellation")
+}
+
+func openServerCursors(t *testing.T, c *mongo.Client) int64 {
+	t.Helper()
+	var status struct {
+		Metrics struct {
+			Cursor struct {
+				Open struct {
+					Total int64 `bson:"total"`
+				} `bson:"open"`
+			} `bson:"cursor"`
+		} `bson:"metrics"`
+	}
+	err := c.Database("admin").RunCommand(context.Background(), bson.D{{Key: "serverStatus", Value: 1}}).Decode(&status)
+	require.NoError(t, err)
+	return status.Metrics.Cursor.Open.Total
 }
 
 func readStream(ch <-chan entity.EntityResult) ([]etre.Entity, error) {
