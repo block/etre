@@ -42,6 +42,10 @@ type CDCClient interface {
 	Error() error
 }
 
+// closeFrameTimeout limits how long Stop waits to send the close frame when
+// another send is stuck. Stop closes the connection even if this times out.
+const closeFrameTimeout = 1 * time.Second
+
 var _ CDCClient = &cdcClient{}
 
 // Internal implementation of CDCClient over a websocket.
@@ -171,7 +175,13 @@ func (c *cdcClient) Stop() {
 		return
 	}
 	if c.wsConn != nil {
-		c.wsConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "etre.CDCClient stopped"))
+		// Stop doesn't hold wsMutex, so it can run at the same time as send.
+		// WriteControl is the only websocket write that allows that.
+		c.wsConn.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(websocket.CloseNormalClosure, "etre.CDCClient stopped"),
+			time.Now().Add(closeFrameTimeout),
+		)
 		c.wsConn.Close()
 	}
 	c.stopped = true
