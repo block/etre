@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -934,6 +935,80 @@ func TestCDCClient(t *testing.T) {
 	// The client should save the error ^ and return it
 	gotError := ec.Error().Error()
 	assert.Contains(t, gotError, "fake error")
+}
+
+// discardPings does the CDC start sequence, closes pinged when the first ping
+// arrives, and then reads until the client closes the connection. It returns
+// the error that ended the connection.
+func discardPings(w http.ResponseWriter, r *http.Request, pinged chan<- struct{}) error {
+	upgrader := websocket.Upgrader{}
+	wsConn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return err
+	}
+	defer wsConn.Close()
+
+	if _, _, err := wsConn.ReadMessage(); err != nil {
+		return err
+	}
+	if err := wsConn.WriteJSON(map[string]interface{}{"control": "start"}); err != nil {
+		return err
+	}
+	if _, _, err := wsConn.ReadMessage(); err != nil {
+		return err
+	}
+	close(pinged)
+
+	for {
+		if _, _, err := wsConn.ReadMessage(); err != nil {
+			return err
+		}
+	}
+}
+
+// Stop sends a close frame while other goroutines may be sending on the same
+// websocket. Run with -race to detect unsynchronized writes.
+func TestCDCClientStopDuringPing(t *testing.T) {
+	pinged := make(chan struct{})
+	closeErr := make(chan error, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		closeErr <- discardPings(w, r, pinged)
+	}))
+	defer server.Close()
+
+	ec := etre.NewCDCClient("ws://"+server.Listener.Addr().String(), nil, 10, false)
+	defer ec.Stop()
+	_, err := ec.Start(time.Now())
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var pingers sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		pingers.Add(1)
+		go func() {
+			defer pingers.Done()
+			for ctx.Err() == nil {
+				ec.Ping(0) // don't wait for the reply, only send
+			}
+		}()
+	}
+
+	select {
+	case <-pinged:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for first ping")
+	}
+	ec.Stop()
+	cancel()
+	pingers.Wait()
+
+	select {
+	case err := <-closeErr:
+		assert.True(t, websocket.IsCloseError(err, websocket.CloseNormalClosure), "got error %v, expected normal closure", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for server to receive close frame")
+	}
 }
 
 func testContext() context.Context {
