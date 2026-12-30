@@ -9,7 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math/rand"
 	"net/http"
 	"runtime"
@@ -166,10 +166,10 @@ func (api *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (api *API) Run() error {
 	if api.crt != "" && api.key != "" {
-		log.Printf("Listening on %s with TLS", api.addr)
+		slog.Info("Listening with TLS", "addr", api.addr)
 		return api.srv.ListenAndServeTLS(api.crt, api.key)
 	}
-	log.Printf("Listening on %s", api.addr)
+	slog.Info("Listening", "addr", api.addr)
 	return api.srv.ListenAndServe()
 }
 
@@ -218,7 +218,7 @@ func (api *API) requestWrapper(next http.Handler) http.Handler {
 					Type:       "panic",
 					HTTPStatus: http.StatusInternalServerError,
 				}
-				log.Printf("PANIC: %s\n%s\n\n", err, string(b[0:n]))
+				slog.Error("PANIC", "error", err, "stack", string(b[0:n]))
 				if write {
 					api.WriteResult(rc, w, nil, etreErr)
 				} else {
@@ -275,7 +275,7 @@ func (api *API) requestWrapper(next http.Handler) http.Handler {
 		caller, err := api.auth.Authenticate(r)
 		rc.inst.Stop("authenticate")
 		if err != nil {
-			log.Printf("AUTH: failed to authenticate: %s (caller: %+v request: %+v)", err, caller, r)
+			slog.Warn("AUTH: failed to authenticate", "error", err, "caller", caller, requestAttr(r))
 			api.systemMetrics.Inc(metrics.AuthenticationFailed, 1)
 			authErr := auth.Error{
 				Err:        err,
@@ -302,7 +302,7 @@ func (api *API) requestWrapper(next http.Handler) http.Handler {
 		rc.gm = gm
 
 		if err := api.validate.EntityType(rc.entityType); err != nil {
-			log.Printf("Invalid entity type: '%s': caller=%+v request=%+v", rc.entityType, caller, r)
+			slog.Warn("Invalid entity type", "entity_type", rc.entityType, "caller", caller, requestAttr(r))
 			gm.Inc(metrics.InvalidEntityType, 1)
 			if write {
 				api.WriteResult(rc, w, nil, err)
@@ -346,7 +346,7 @@ func (api *API) requestWrapper(next http.Handler) http.Handler {
 			}
 
 			if err := api.auth.Authorize(caller, auth.Action{EntityType: rc.entityType, Op: auth.OP_WRITE}); err != nil {
-				log.Printf("AUTH: not authorized: %s (caller: %+v request: %+v)", err, caller, r)
+				slog.Warn("AUTH: not authorized", "error", err, "caller", caller, requestAttr(r))
 				gm.Inc(metrics.AuthorizationFailed, 1)
 				authErr := auth.Error{
 					Err:        err,
@@ -360,7 +360,7 @@ func (api *API) requestWrapper(next http.Handler) http.Handler {
 			gm.Inc(metrics.Read, 1) // all reads (read QPS)
 
 			if err := api.auth.Authorize(caller, auth.Action{EntityType: rc.entityType, Op: auth.OP_READ}); err != nil {
-				log.Printf("AUTH: not authorized: %s (caller: %+v request: %+v)", err, caller, r)
+				slog.Warn("AUTH: not authorized", "error", err, "caller", caller, requestAttr(r))
 				gm.Inc(metrics.AuthorizationFailed, 1)
 				authErr := auth.Error{
 					Err:        err,
@@ -391,13 +391,12 @@ func (api *API) requestWrapper(next http.Handler) http.Handler {
 		if api.queryLatencySLA > 0 && queryLatency > api.queryLatencySLA {
 			gm.Inc(metrics.MissSLA, 1)
 			profile := rc.inst != app.NopInstrument
-			log.Printf("Missed SLA: %s %s %s (profile: %t caller=%+v request=%+v)", r.Method, r.URL.String(), queryLatency,
-				profile, caller, r)
+			slog.Warn("Missed SLA", "latency", queryLatency.String(), "profile", profile, "caller", caller, requestAttr(r))
 		}
 
 		// Print query profile if it was timed and exceeds the report threshold
 		if rc.inst != app.NopInstrument && queryLatency > api.queryProfReportThreshold {
-			log.Printf("Query profile: %s %s %s %+v (caller=%+v)", r.Method, r.URL.String(), queryLatency, rc.inst.Report(), caller)
+			slog.Info("Query profile", "latency", queryLatency.String(), "report", rc.inst.Report(), "caller", caller, requestAttr(r))
 		}
 	})
 }
@@ -425,7 +424,7 @@ func (api *API) cdcWrapper(next http.Handler) http.Handler {
 					Type:       "panic",
 					HTTPStatus: http.StatusInternalServerError,
 				}
-				log.Printf("PANIC: %s\n%s\n\n", err, string(b[0:n]))
+				slog.Error("PANIC", "error", err, "stack", string(b[0:n]))
 				api.readError(rc, w, etreErr)
 			}
 		}()
@@ -440,7 +439,7 @@ func (api *API) cdcWrapper(next http.Handler) http.Handler {
 		// --------------------------------------------------------------
 		caller, err := api.auth.Authenticate(r)
 		if err != nil {
-			log.Printf("AUTH: failed to authenticate: %s (caller: %+v request: %+v)", err, caller, r)
+			slog.Warn("AUTH: failed to authenticate", "error", err, "caller", caller, requestAttr(r))
 			api.systemMetrics.Inc(metrics.AuthenticationFailed, 1)
 			authErr := auth.Error{
 				Err:        err,
@@ -470,7 +469,7 @@ func (api *API) cdcWrapper(next http.Handler) http.Handler {
 		// --------------------------------------------------------------
 
 		if err := api.auth.Authorize(caller, auth.Action{Op: auth.OP_CDC}); err != nil {
-			log.Printf("AUTH: not authorized: %s (caller: %+v request: %+v)", err, caller, r)
+			slog.Warn("AUTH: not authorized", "error", err, "caller", caller, requestAttr(r))
 			gm.Inc(metrics.AuthorizationFailed, 1)
 			authErr := auth.Error{
 				Err:        err,
@@ -641,7 +640,7 @@ func (api *API) getEntitiesHandler(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			// api.readError will mangle the response, but if the encoder failed then the response is already mangled and there's not much else we can do.
 			api.readError(rc, w, err)
-			log.Println("ERROR: Read error while encoding response: ", err)
+			slog.Error("Read error while encoding response", "error", err)
 			return
 		}
 
@@ -1175,7 +1174,7 @@ func (api *API) metricsHandler(w http.ResponseWriter, r *http.Request) {
 	for i, name := range groups {
 		gm := api.metricsStore.Get(name)
 		if gm == nil {
-			log.Printf("No metrics for %s", name)
+			slog.Warn("No metrics for group", "group", name)
 			continue
 		}
 		r := gm.Report(reset)
@@ -1237,18 +1236,34 @@ func (api *API) changesHandler(w http.ResponseWriter, r *http.Request) {
 	defer rc.gm.Inc(metrics.CDCClients, -1)
 
 	clientId := fmt.Sprintf("%s@%s", rc.caller.Name, r.RemoteAddr)
-	log.Printf("CDC: %s: connected", clientId)
+	slog.Info("CDC: connected", "client", clientId)
 
 	stream := api.streamFactory.Make(clientId)
 	client := changestream.NewWebsocketClient(clientId, wsConn, stream)
 	if err := client.Run(); err != nil {
 		switch err {
 		case changestream.ErrWebsocketClosed:
-			log.Printf("CDC: %s: closed connection", clientId)
+			slog.Info("CDC: closed connection", "client", clientId)
 		default:
-			log.Printf("CDC: %s: lost connection: %s", clientId, err)
+			slog.Warn("CDC: lost connection", "client", clientId, "error", err)
 		}
 	}
+}
+
+// requestAttr returns the request fields that are safe to log. Do not log the whole
+// request: headers can have credentials, and slog.JSONHandler cannot encode it.
+func requestAttr(r *http.Request) slog.Attr {
+	return slog.Group("request", "method", r.Method, "url", r.URL.String(), "remote_addr", r.RemoteAddr)
+}
+
+// logAPIError logs an error returned to the client: level ERROR if the server
+// failed, else WARN because the client sent a request that cannot be served.
+func logAPIError(msg string, err error, httpStatus int) {
+	level := slog.LevelWarn
+	if httpStatus >= http.StatusInternalServerError {
+		level = slog.LevelError
+	}
+	slog.Log(context.Background(), level, msg, "error", err, "http_status", httpStatus)
 }
 
 // Return error on read. Writes always return an etre.WriteResult by calling WriteResult.
@@ -1256,7 +1271,6 @@ func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
 	api.systemMetrics.Inc(metrics.Error, 1)
 	var httpStatus = http.StatusInternalServerError
 	var ret interface{}
-	log.Printf("API READ ERROR: %v", err)
 	switch v := err.(type) {
 	case etre.Error:
 		maybeInc(metrics.ClientError, 1, rc.gm)
@@ -1297,6 +1311,7 @@ func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
 		httpStatus = http.StatusInternalServerError
 	}
 
+	logAPIError("API READ ERROR", err, httpStatus)
 	w.WriteHeader(httpStatus)
 	json.NewEncoder(w).Encode(ret)
 }
@@ -1311,7 +1326,6 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 
 	// Map error to etre.Error
 	if err != nil {
-		log.Printf("API WRITE ERROR: %v", err)
 		api.systemMetrics.Inc(metrics.Error, 1)
 		switch v := err.(type) {
 		case etre.Error:
@@ -1375,6 +1389,7 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 			}
 		}
 		httpStatus = wr.Error.HTTPStatus
+		logAPIError("API WRITE ERROR", err, httpStatus)
 	} else {
 		httpStatus = http.StatusOK
 	}

@@ -6,11 +6,12 @@ package etre
 import (
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 	"path"
 	"runtime"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -300,14 +301,22 @@ type Latency struct {
 
 var (
 	DebugEnabled = false
-	debugLog     = log.New(os.Stderr, "DEBUG ", log.LstdFlags|log.Lmicroseconds)
+	debugLog     = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 )
 
+// Debug prints a printf-style message to STDERR if DebugEnabled is true. It does
+// not use the default slog logger because debug output is enabled by DebugEnabled,
+// not by the log level of the program that imports this package.
 func Debug(msg string, v ...interface{}) {
 	if !DebugEnabled {
 		return
 	}
-	_, file, line, _ := runtime.Caller(1)
-	msg = fmt.Sprintf("%s:%d %s", path.Base(file), line, msg)
-	debugLog.Printf(msg, v...)
+	writeDebug(msg, v...)
+}
+
+// writeDebug logs the message with the file and line of the code that called the
+// caller of writeDebug.
+func writeDebug(msg string, v ...any) {
+	_, file, line, _ := runtime.Caller(2)
+	debugLog.Debug(strings.TrimSuffix(fmt.Sprintf(msg, v...), "\n"), "source", fmt.Sprintf("%s:%d", path.Base(file), line))
 }

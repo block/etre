@@ -5,7 +5,7 @@ package app
 
 import (
 	"fmt"
-	"log"
+	"log/slog"
 	"os"
 
 	"github.com/square/etre/auth"
@@ -94,7 +94,7 @@ func LoadConfig(ctx Context) (config.Config, error) {
 
 	// Return default config is no config file specified
 	if ctx.ConfigFile == "" {
-		log.Printf("No config file specified; using built-in defaults")
+		slog.Info("No config file specified; using built-in defaults")
 		return cfg, nil
 	}
 
@@ -104,7 +104,7 @@ func LoadConfig(ctx Context) (config.Config, error) {
 	}
 
 	// Load config file on top of default config. Values in file overwrite defaults.
-	log.Printf("Loading config file %s", ctx.ConfigFile)
+	slog.Info("Loading config file", "file", ctx.ConfigFile)
 	cfg, err := config.Load(ctx.ConfigFile, config.Default())
 	if err != nil {
 		return cfg, err

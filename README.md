@@ -53,9 +53,9 @@ Then start Etre:
 If successful, Etre log output should end with:
 
 ```
-2025/02/13 14:01:45.046796 server.go:152: Connected to main database
-2025/02/13 14:01:45.046880 server.go:158: Connected to CDC database
-2025/02/13 14:01:45.046908 api_gomux.go:169: Listening on 127.0.0.1:32084
+2025/02/13 14:01:45.046796 server.go:156: INFO Connected to main database
+2025/02/13 14:01:45.046880 server.go:162: INFO Connected to CDC database
+2025/02/13 14:01:45.046908 api_gomux.go:172: INFO Listening addr=127.0.0.1:32084
 ```
 
 ## Testing

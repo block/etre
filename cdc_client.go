@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io/ioutil"
 	"net/url"
-	"path"
-	"runtime"
 	"sync"
 	"time"
 
@@ -360,9 +358,7 @@ func (c *cdcClient) debug(msg string, v ...interface{}) {
 	if !c.dbg {
 		return
 	}
-	_, file, line, _ := runtime.Caller(1)
-	msg = fmt.Sprintf("%s:%d %s", path.Base(file), line, msg)
-	debugLog.Printf(msg, v...)
+	writeDebug(msg, v...)
 }
 
 // //////////////////////////////////////////////////////////////////////////

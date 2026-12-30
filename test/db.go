@@ -3,7 +3,7 @@
 package test
 
 import (
-	"log"
+	"log/slog"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -17,7 +17,7 @@ var (
 
 func DbCollections(entityTypes []string) (*mongo.Client, map[string]*mongo.Collection, error) {
 	url := "mongodb://" + url
-	log.Printf("Connecting to %s", url)
+	slog.Info("Connecting to database", "url", url)
 	client, err := mongo.Connect(options.Client().ApplyURI(url))
 	if err != nil {
 		return nil, nil, err

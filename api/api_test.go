@@ -80,9 +80,13 @@ var defaultConfig = config.Config{
 	},
 }
 
-func setup(t *testing.T, cfg config.Config, store mock.EntityStore) *server {
+func init() {
+	// Set once, not in setup, because CDC handlers can still read it after their
+	// test has returned.
 	etre.DebugEnabled = true
+}
 
+func setup(t *testing.T, cfg config.Config, store mock.EntityStore) *server {
 	server := &server{
 		store:           store,
 		cfg:             cfg,

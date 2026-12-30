@@ -4,7 +4,8 @@ package main
 
 import (
 	"flag"
-	"log"
+	"log/slog"
+	"os"
 
 	"github.com/square/etre/app"
 	"github.com/square/etre/server"
@@ -20,10 +21,12 @@ func main() {
 	flag.Parse()
 	s := server.NewServer(app.Defaults())
 	if err := s.Boot(configFile); err != nil {
-		log.Fatalf("Error starting: %s", err)
+		slog.Error("Error starting", "error", err)
+		os.Exit(1)
 	}
 	if err := s.Run(); err != nil {
-		log.Fatalf("Error running: %s", err)
+		slog.Error("Error running", "error", err)
+		os.Exit(1)
 	}
-	log.Println("Etre has stopped")
+	slog.Info("Etre has stopped")
 }
