@@ -6,7 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"io/ioutil"
-	"log"
+	"log/slog"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -64,7 +64,7 @@ func (d Default) Connect(cfg config.DatasourceConfig) (*mongo.Client, error) {
 		}
 		opts = opts.SetAuth(creds)
 	} else {
-		log.Printf("WARNING: No database username for %s specified in config. Authentication will fail unless MongoDB access control is disabled.", cfg.URL)
+		slog.Warn("No database username specified in config. Authentication will fail unless MongoDB access control is disabled.", "url", cfg.URL)
 	}
 
 	// mongo.Connect() does not actually connect to the database.
@@ -88,7 +88,7 @@ func loadTLS(cfg config.DatasourceConfig) (*tls.Config, error) {
 			caCertPool := x509.NewCertPool()
 			caCertPool.AppendCertsFromPEM(caCert)
 			tlsConfig.RootCAs = caCertPool
-			log.Println("TLS root CA loaded")
+			slog.Info("TLS root CA loaded")
 		}
 
 		// Cert and key
@@ -99,10 +99,10 @@ func loadTLS(cfg config.DatasourceConfig) (*tls.Config, error) {
 			}
 			tlsConfig.Certificates = []tls.Certificate{cert}
 			tlsConfig.BuildNameToCertificate()
-			log.Println("TLS cert and key loaded")
+			slog.Info("TLS cert and key loaded")
 		}
 	} else {
-		log.Println("TLS cert and key not given")
+		slog.Info("TLS cert and key not given")
 	}
 	return tlsConfig, nil
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -38,8 +39,10 @@ func NewServer(appCtx app.Context) *Server {
 }
 
 func (s *Server) Boot(configFile string) error {
+	// slog writes through the standard logger until the program that imports this
+	// package calls slog.SetDefault, so these flags apply to the messages below.
 	log.SetFlags(log.Lshortfile | log.Ldate | log.Lmicroseconds)
-	log.Printf("Etre %s\n", etre.VERSION)
+	slog.Info("Etre starting", "version", etre.VERSION)
 
 	// Load config file
 	s.appCtx.ConfigFile = configFile
@@ -51,15 +54,15 @@ func (s *Server) Boot(configFile string) error {
 		return fmt.Errorf("invalid config: %s", err)
 	}
 	s.appCtx.Config = cfg
-	log.Printf("Config: %+v", config.Redact(s.appCtx.Config))
+	slog.Info("Config", "config", config.Redact(s.appCtx.Config))
 
 	// //////////////////////////////////////////////////////////////////////
 	// CDC Store and Change Stream
 	// //////////////////////////////////////////////////////////////////////
 	if cfg.CDC.Disabled {
-		log.Println("CDC and change feeds are disabled because cdc.disabled=true in config")
+		slog.Info("CDC and change feeds are disabled because cdc.disabled=true in config")
 	} else {
-		log.Printf("CDC enabled on %s.%s\n", cfg.Datasource.Database, config.CDC_COLLECTION)
+		slog.Info("CDC enabled", "database", cfg.Datasource.Database, "collection", config.CDC_COLLECTION)
 		cdcClient, err := s.appCtx.Plugins.DB.Connect(cfg.CDC.Datasource)
 		if err != nil {
 			return fmt.Errorf("cannot connect to CDC datasource: %s", err)
@@ -135,12 +138,12 @@ func (s *Server) Run() error {
 
 	// Verify we can connect to the db.
 	mainDbDoneChan := make(chan struct{})
-	log.Printf("Connecting to main database: %s", s.appCtx.Config.Datasource.URL)
+	slog.Info("Connecting to main database", "url", s.appCtx.Config.Datasource.URL)
 	go s.connectToDatasource(s.appCtx.Config.Datasource, s.mainDbClient, mainDbDoneChan)
 
 	var cdcDbDoneChan chan struct{}
 	if cdcEnabled {
-		log.Printf("Connecting to CDC database: %s", s.appCtx.Config.CDC.Datasource.URL)
+		slog.Info("Connecting to CDC database", "url", s.appCtx.Config.CDC.Datasource.URL)
 		cdcDbDoneChan = make(chan struct{})
 		go s.connectToDatasource(s.appCtx.Config.CDC.Datasource, s.cdcDbClient, cdcDbDoneChan)
 	}
@@ -150,20 +153,20 @@ DB_CONN_WAIT:
 	for {
 		select {
 		case <-mainDbDoneChan:
-			log.Println("Connected to main database")
+			slog.Info("Connected to main database")
 			mainDbDoneChan = nil
 			if cdcDbDoneChan == nil {
 				break DB_CONN_WAIT
 			}
 		case <-cdcDbDoneChan:
-			log.Println("Connected to CDC database")
+			slog.Info("Connected to CDC database")
 			cdcDbDoneChan = nil
 			if mainDbDoneChan == nil {
 				break DB_CONN_WAIT
 			}
 		case <-notifyTimeout.C:
 			notifyTimeout.Stop()
-			log.Println("WARNING: Etre offline until connected to databases")
+			slog.Warn("Etre offline until connected to databases")
 		case <-s.stopChan:
 			return nil
 		}
@@ -174,7 +177,7 @@ DB_CONN_WAIT:
 		go func() {
 			for {
 				if err := s.appCtx.ChangesServer.Run(); err != nil {
-					log.Printf("ERROR: change stream server: %s", err)
+					slog.Error("change stream server", "error", err)
 				}
 				time.Sleep(100 * time.Millisecond)
 			}
@@ -194,7 +197,7 @@ DB_CONN_WAIT:
 }
 
 func (s *Server) Stop() error {
-	log.Println("Etre stopping...")
+	slog.Info("Etre stopping...")
 	close(s.stopChan)
 
 	// Stop the API, using the StopAPI hook if provided and api.Stop otherwise.
@@ -233,7 +236,7 @@ func (s *Server) connectToDatasource(ds config.DatasourceConfig, client *mongo.C
 			return
 		}
 		if firstError {
-			log.Printf("Error connecting to %s: %s. Will retry every 500ms until successful.", ds.URL, err)
+			slog.Error("Error connecting to database. Will retry every 500ms until successful.", "url", ds.URL, "error", err)
 			firstError = false
 		}
 		time.Sleep(500 * time.Millisecond)

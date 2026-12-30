@@ -8,7 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/ioutil"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -468,7 +468,7 @@ func (c entityClient) apiRetry(f func() (bool, error)) error {
 		}
 		if tryNo < tries { // don't log or sleep on last try
 			if c.retryLogging {
-				log.Printf("Error querying Etre: %s (try %d of %d, retry in %s)", err, tryNo, tries, c.retryWait)
+				slog.Warn("Error querying Etre", "error", err, "try", tryNo, "tries", tries, "retry_wait", c.retryWait.String())
 			}
 			time.Sleep(c.retryWait)
 		}

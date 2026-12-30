@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -142,7 +142,7 @@ func (f *WebsocketClient) control(msg map[string]interface{}, now time.Time) err
 			t0 := int64(v.(float64)) // ts sent
 			t1 := now.UnixNano()     // ts recv'ed
 			latency := time.Duration(t1-t0) * time.Nanosecond
-			log.Printf("API to client latency: %s", latency)
+			slog.Info("API to client latency", "client", f.clientId, "latency", latency.String())
 		}
 		msg["control"] = "pong"
 		msg["dstTs"] = now.UnixNano()
@@ -224,7 +224,7 @@ func (f *WebsocketClient) runStreamer(startTs int64) {
 		return
 	}
 	if sendErr != nil {
-		log.Printf("Error sending event to cdc client %s, shutting down: %s", f.clientId, sendErr)
+		slog.Error("Error sending event to cdc client, shutting down", "client", f.clientId, "error", sendErr)
 	} else {
 		f.sendError(fmt.Errorf("Steamer closed channel (error: %v), shutting down", f.stream.Error()))
 	}
@@ -241,7 +241,7 @@ func (f *WebsocketClient) sendError(err error) error {
 	}
 	if err2 := f.send(msg); err2 != nil {
 		// Error sending the error, just ignore. The client has probably gone away.
-		log.Printf("Error sending error control message to cdc client %s, ignoring: %s", f.clientId, err2)
+		slog.Warn("Error sending error control message to cdc client, ignoring", "client", f.clientId, "error", err2)
 	}
 	return err
 }
