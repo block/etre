@@ -5,7 +5,6 @@ package cdc_test
 import (
 	"context"
 	"encoding/json"
-	"io/ioutil"
 	"os"
 	"sort"
 	"testing"
@@ -23,11 +22,9 @@ import (
 )
 
 var (
-	client    *mongo.Client
-	coll      map[string]*mongo.Collection
-	testNodes []etre.Entity
+	client *mongo.Client
+	coll   map[string]*mongo.Collection
 
-	username    = "test_user"
 	entityType  = "cdc"
 	entityTypes = []string{entityType}
 )
@@ -51,7 +48,7 @@ func setup(t *testing.T, fallbackFile string, wrp cdc.RetryPolicy) cdc.Store {
 			t.Fatal(err)
 		}
 		idx := mongo.IndexModel{
-			Keys:    bson.D{{"x", 1}},
+			Keys:    bson.D{{Key: "x", Value: 1}},
 			Options: options.Index().SetUnique(true),
 		}
 		if _, err := iv.CreateOne(context.TODO(), idx); err != nil {
@@ -59,7 +56,7 @@ func setup(t *testing.T, fallbackFile string, wrp cdc.RetryPolicy) cdc.Store {
 		}
 	}
 
-	docs := make([]interface{}, len(mock.CDCEvents))
+	docs := make([]any, len(mock.CDCEvents))
 	for i := range mock.CDCEvents {
 		docs[i] = mock.CDCEvents[i]
 	}
@@ -159,7 +156,7 @@ func TestWriteSuccess(t *testing.T) {
 }
 
 func TestWriteFallbackFile(t *testing.T) {
-	fallbackFile, err := ioutil.TempFile("", "etre-cdc-test.json")
+	fallbackFile, err := os.CreateTemp("", "etre-cdc-test.json")
 	require.NoError(t, err)
 	defer os.Remove(fallbackFile.Name())
 
@@ -177,7 +174,8 @@ func TestWriteFallbackFile(t *testing.T) {
 	err = cdcs.Write(context.TODO(), event)
 	require.Error(t, err)
 
-	bytes, err := ioutil.ReadFile(fallbackFile.Name())
+	bytes, err := os.ReadFile(fallbackFile.Name())
+	require.NoError(t, err)
 	var gotEvent etre.CDCEvent
 	if err := json.Unmarshal(bytes, &gotEvent); err != nil {
 		t.Fatal(err)

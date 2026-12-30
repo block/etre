@@ -118,7 +118,7 @@ func TestPostEntityDuplicate(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, statusCode)
 	require.Error(t, gotWR.Error)
 	assert.NotEmpty(t, gotWR.Error.Type)
-	assert.Len(t, gotWR.Writes, 0)
+	assert.Empty(t, gotWR.Writes)
 
 	// -- Metrics -----------------------------------------------------------
 	expectMetrics := []mock.MetricMethodArgs{
@@ -126,7 +126,7 @@ func TestPostEntityDuplicate(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateOne, IntVal: 1},
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 1},
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 1},
 		{Method: "Inc", Metric: metrics.DbError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -176,7 +176,7 @@ func TestPostEntityErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateOne, IntVal: 1},
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 1}, // NOT created due to error:
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 1}, // NOT created due to error:
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -207,7 +207,7 @@ func TestPostEntityErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateOne, IntVal: 1},
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 1}, // NOT created due to error:
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 1}, // NOT created due to error:
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -235,7 +235,7 @@ func TestPostEntityErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateOne, IntVal: 1},
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 1}, // NOT created due to error:
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 1}, // NOT created due to error:
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -353,7 +353,7 @@ func TestPutEntityDuplicate(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, statusCode)
 	require.Error(t, gotWR.Error)
 	assert.Equal(t, "duplicate-entity", gotWR.Error.Type)
-	assert.Len(t, gotWR.Writes, 0)
+	assert.Empty(t, gotWR.Writes)
 
 	// -- Metrics -----------------------------------------------------------
 	expectMetrics := []mock.MetricMethodArgs{
@@ -362,7 +362,7 @@ func TestPutEntityDuplicate(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.UpdateId, IntVal: 1},
 		{Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
-		//{Method: "Inc", Metric: metrics.Updated, IntVal: 1},
+		// {Method: "Inc", Metric: metrics.Updated, IntVal: 1},
 		{Method: "Inc", Metric: metrics.DbError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -409,7 +409,7 @@ func TestPutEntityNotFound(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.UpdateId, IntVal: 1},
 		{Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
-		//{Method: "Inc", Metric: metrics.Updated, IntVal: 1},
+		// {Method: "Inc", Metric: metrics.Updated, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
 	fixLatencyMetric(t, 150, expectMetrics, server.metricsrec.Called)
@@ -446,7 +446,7 @@ func TestPutEntityErrors(t *testing.T) {
 
 	assert.Equal(t, http.StatusNotFound, statusCode)
 	assert.Equal(t, *gotWR.Error, api.ErrEndpointNotFound)
-	assert.Len(t, gotWR.Writes, 0)
+	assert.Empty(t, gotWR.Writes)
 	assert.False(t, updated, "UpdateEntities called, expected no call due to error")
 
 	// -- Metrics -----------------------------------------------------------
@@ -476,7 +476,7 @@ func TestPutEntityErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		// {Method: "Inc", Metric: metrics.UpdateId, IntVal: 1}, // not incremented because handler not called
-		//{Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
+		// {Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -501,7 +501,7 @@ func TestPutEntityErrors(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, statusCode)
 	require.Error(t, gotWR.Error)
 	assert.Equal(t, "cannot-change-metalabel", gotWR.Error.Type)
-	assert.Len(t, gotWR.Writes, 0)
+	assert.Empty(t, gotWR.Writes)
 	assert.False(t, updated, "UpdateEntities called, expected no call due to error")
 
 	// -- Metrics -----------------------------------------------------------
@@ -510,7 +510,7 @@ func TestPutEntityErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.UpdateId, IntVal: 1},
-		//{Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
+		// {Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -534,7 +534,7 @@ func TestPutEntityErrors(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, statusCode)
 	require.Error(t, gotWR.Error)
 	assert.Equal(t, "empty-entity", gotWR.Error.Type)
-	assert.Len(t, gotWR.Writes, 0)
+	assert.Empty(t, gotWR.Writes)
 	assert.False(t, updated, "UpdateEntities called, expected no call due to error")
 
 	// -- Metrics -----------------------------------------------------------
@@ -543,7 +543,7 @@ func TestPutEntityErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.UpdateId, IntVal: 1},
-		//{Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
+		// {Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -564,7 +564,7 @@ func TestPutEntityErrors(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, statusCode)
 	require.Error(t, gotWR.Error)
 	assert.Equal(t, "invalid-content", gotWR.Error.Type)
-	assert.Len(t, gotWR.Writes, 0)
+	assert.Empty(t, gotWR.Writes)
 	assert.False(t, updated, "UpdateEntities called, expected no call due to error")
 
 	// -- Metrics -----------------------------------------------------------
@@ -573,7 +573,7 @@ func TestPutEntityErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Query, IntVal: 1},
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.UpdateId, IntVal: 1},
-		//{Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
+		// {Method: "IncLabel", Metric: metrics.LabelUpdate, StringVal: "foo"}, // label in patch
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}

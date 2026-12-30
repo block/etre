@@ -5,6 +5,7 @@ package etre
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/golang/groupcache/lru"
 )
@@ -24,28 +25,28 @@ const DEFAULT_MAX_ENTITIES = 1000
 // revisions until a complete, in-order sequence is received. It can be
 // used by a CDC feed consumer like:
 //
-//   revo := etre.NewRevOrder(0) // 0 = DEFAULT_MAX_ENTITIES
+//	revo := etre.NewRevOrder(0) // 0 = DEFAULT_MAX_ENTITIES
 //
-//   // Handle out-of-order revisions (per entity ID)
-//   ok, prev := revo.InOrder(event)
-//   if !ok {
-//       // This rev is out of order, skip (buffered in revo)
-//       continue
-//   }
+//	// Handle out-of-order revisions (per entity ID)
+//	ok, prev := revo.InOrder(event)
+//	if !ok {
+//	    // This rev is out of order, skip (buffered in revo)
+//	    continue
+//	}
 //
-//   // Sync ordered set of previously out-of-order revs
-//   if prev != nil {
-//       for _, p := range prev {
-//           if err := sync(p); err != nil {
-//               return err
-//           }
-//       }
-//   }
+//	// Sync ordered set of previously out-of-order revs
+//	if prev != nil {
+//	    for _, p := range prev {
+//	        if err := sync(p); err != nil {
+//	            return err
+//	        }
+//	    }
+//	}
 //
-//   // Sync the current rev (in order)
-//   if err := sync(event); err != nil {
-//       return err
-//   }
+//	// Sync the current rev (in order)
+//	if err := sync(event); err != nil {
+//	    return err
+//	}
 //
 // Using a RevOrder is optional but a best practice to be safe.
 type RevOrder struct {
@@ -223,7 +224,7 @@ func (r *RevOrder) InOrder(e CDCEvent) (bool, []CDCEvent) {
 }
 
 // This func is called by r.lru when it evicts a key. We never call it directly.
-func (r *RevOrder) onEvictedCallback(key lru.Key, value interface{}) {
+func (r *RevOrder) onEvictedCallback(key lru.Key, value any) {
 	id := key.(string)
 	Debug("evict id: %s", id)
 
@@ -232,17 +233,18 @@ func (r *RevOrder) onEvictedCallback(key lru.Key, value interface{}) {
 	// but more than likely we'll never receive the out-of-order revs, which
 	// indicates a serious problem: we lost revs.
 	if re, reordering := r.reorder[id]; reordering {
-		msg1 := fmt.Sprintf("Entity %s evicted from the LRU cache because"+
+		var msg1 strings.Builder
+		fmt.Fprintf(&msg1, "Entity %s evicted from the LRU cache because"+
 			" it is the oldest entity but still waiting to receive revisions"+
 			" > %d. Received revisions:", id, re.qR)
 		for _, b := range re.buf {
-			msg1 += fmt.Sprintf(" %d", b.EntityRev)
+			fmt.Fprintf(&msg1, " %d", b.EntityRev)
 		}
 		msg2 := fmt.Sprintf(". This is a rare edge case that indicates some revisions"+
 			" were not received or extremely delayed. Increasing maxEntities and replaying"+
 			" the CDC feed from a time before entity %s revision %d could fix this problem."+
 			" Please file a bug at https://github.com/square/etre",
 			id, re.qR)
-		panic(msg1 + msg2)
+		panic(msg1.String() + msg2)
 	}
 }

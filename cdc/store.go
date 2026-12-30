@@ -179,19 +179,19 @@ func (s *store) Write(ctx context.Context, event etre.CDCEvent) error {
 
 	bytes, ferr := json.Marshal(event)
 	if ferr != nil {
-		return fmt.Errorf("cannot marshal CDCEvent as JSON: %s", ferr)
+		return fmt.Errorf("cannot marshal CDCEvent as JSON: %w", ferr)
 	}
 
 	// If the file doesn't exist, create it, or append to the file.
 	f, ferr := os.OpenFile(s.fallbackFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if ferr != nil {
-		return fmt.Errorf("cannot open CDC fallback file: %s", ferr)
+		return fmt.Errorf("cannot open CDC fallback file: %w", ferr)
 	}
 	if _, ferr := f.Write(bytes); ferr != nil {
-		return fmt.Errorf("cannot write to CDC fallback file: %s", ferr)
+		return fmt.Errorf("cannot write to CDC fallback file: %w", ferr)
 	}
 	if ferr := f.Close(); ferr != nil {
-		return fmt.Errorf("cannot close CDC fallback file: %s", ferr)
+		return fmt.Errorf("cannot close CDC fallback file: %w", ferr)
 	}
 
 	return werr

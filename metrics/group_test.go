@@ -56,9 +56,7 @@ func TestMutexUnlock(t *testing.T) {
 
 func doPanic(t *testing.T, f func()) {
 	defer func() {
-		if r := recover(); r != nil {
-			// This is expected
-		}
+		_ = recover() // the panic is expected
 	}()
 	f()
 	require.Fail(t, "Expected panic but did not get one")

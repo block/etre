@@ -21,7 +21,7 @@ type Query struct {
 type Predicate struct {
 	Label    string
 	Operator string
-	Value    interface{}
+	Value    any
 }
 
 // Translate parses KLS and wraps it in Query struct.
@@ -51,8 +51,8 @@ func Translate(labelSelectors string) (Query, error) {
 // https://github.com/kubernetes/apimachinery/blob/master/pkg/labels/selector.go#L104-L110.).
 // We choose to translate data here to keep data consistent between db package
 // and audit log package.
-func translateValues(operator string, values []string) interface{} {
-	var value interface{}
+func translateValues(operator string, values []string) any {
+	var value any
 	switch operator {
 	case "in", "notin":
 		// Values set must be non-empty.

@@ -1,6 +1,8 @@
 module github.com/square/etre
 
-go 1.24.0
+go 1.26.0
+
+toolchain go1.27.5
 
 require (
 	github.com/alexflint/go-arg v1.5.1

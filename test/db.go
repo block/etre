@@ -12,7 +12,6 @@ import (
 var (
 	url      = "localhost:27017/?replicaSet=rs0&directConnection=true"
 	database = "etre_test"
-	username = "root"
 )
 
 func DbCollections(entityTypes []string) (*mongo.Client, map[string]*mongo.Collection, error) {

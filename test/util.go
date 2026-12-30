@@ -5,9 +5,10 @@ package test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 )
 
@@ -17,11 +18,11 @@ var Headers = map[string]string{}
 // response body of the http request is unmarshalled into the struct pointed to
 // by the respStruct argument (if it's not nil). The status code of the
 // response is returned.
-func MakeHTTPRequest(httpVerb, url string, payload []byte, respStruct interface{}) (int, error) {
+func MakeHTTPRequest(httpVerb, url string, payload []byte, respStruct any) (int, error) {
 	var statusCode int
 
 	// Make the http request.
-	req, err := http.NewRequest(httpVerb, url, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(context.Background(), httpVerb, url, bytes.NewReader(payload))
 	if err != nil {
 		return statusCode, err
 	}
@@ -35,12 +36,15 @@ func MakeHTTPRequest(httpVerb, url string, payload []byte, respStruct interface{
 	}
 	defer res.Body.Close()
 
-	body, err := ioutil.ReadAll(res.Body)
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		return statusCode, err
+	}
 
 	// Decode response into respSruct
 	if respStruct != nil && len(body) > 0 {
 		if err := json.Unmarshal(body, &respStruct); err != nil {
-			return statusCode, fmt.Errorf("Can't decode response body: %s: %s", err, string(body))
+			return statusCode, fmt.Errorf("Can't decode response body: %w: %s", err, string(body))
 		}
 		// Any time we get a JSON response, we should be getting application/json content type
 		if len(res.Header["Content-Type"]) != 1 || res.Header["Content-Type"][0] != "application/json" {

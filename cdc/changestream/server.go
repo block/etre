@@ -125,11 +125,11 @@ func (s *MongoDBServer) Run() error {
 
 	etre.Debug("starting MongoDB change stream...")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	matchStage := bson.D{{"$match", bson.D{{"operationType", "insert"}}}}
+	matchStage := bson.D{{Key: "$match", Value: bson.D{{Key: "operationType", Value: "insert"}}}}
 	stream, err := s.cfg.CDCCollection.Watch(ctx, mongo.Pipeline{matchStage})
 	cancel()
 	if err != nil {
-		return fmt.Errorf("error starting MongoDB change stream: %s", err)
+		return fmt.Errorf("error starting MongoDB change stream: %w", err)
 	}
 	s.stream = stream
 	etre.Debug("started MongoDB change stream")

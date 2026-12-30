@@ -4,6 +4,7 @@ package entity_test
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func setupV09(t *testing.T, cdcm *mock.CDCStore) entity.Store {
 		require.NoError(t, err)
 
 		idx := mongo.IndexModel{
-			Keys:    bson.D{{"x", 1}},
+			Keys:    bson.D{{Key: "x", Value: 1}},
 			Options: options.Index().SetUnique(true),
 		}
 		_, err = iv.CreateOne(context.TODO(), idx)
@@ -297,9 +298,7 @@ func TestV09DeleteLabel(t *testing.T) {
 	require.NoError(t, err)
 
 	e := etre.Entity{}
-	for k, v := range v09testNodes[0] {
-		e[k] = v
-	}
+	maps.Copy(e, v09testNodes[0])
 	delete(e, "y")       // because we deleted the label
 	e["_rev"] = int32(1) // because we deleted the label
 	e["_created"] = int32(0)

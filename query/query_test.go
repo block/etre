@@ -24,7 +24,7 @@ func TestQueryTranslate(t *testing.T) {
 			query: "foo=bar",
 			expect: query.Query{
 				Predicates: []query.Predicate{
-					query.Predicate{
+					{
 						Label:    "foo",
 						Operator: "=",
 						Value:    "bar",
@@ -36,7 +36,7 @@ func TestQueryTranslate(t *testing.T) {
 			query: "_id=5ec543505c222dbd2ad74720",
 			expect: query.Query{
 				Predicates: []query.Predicate{
-					query.Predicate{
+					{
 						Label:    "_id",
 						Operator: "=",
 						Value:    "5ec543505c222dbd2ad74720",
@@ -48,7 +48,7 @@ func TestQueryTranslate(t *testing.T) {
 			query: "foo",
 			expect: query.Query{
 				Predicates: []query.Predicate{
-					query.Predicate{
+					{
 						Label:    "foo",
 						Operator: "exists",
 					},
@@ -59,7 +59,7 @@ func TestQueryTranslate(t *testing.T) {
 			query: "!foo",
 			expect: query.Query{
 				Predicates: []query.Predicate{
-					query.Predicate{
+					{
 						Label:    "foo",
 						Operator: "notexists",
 					},
@@ -70,12 +70,12 @@ func TestQueryTranslate(t *testing.T) {
 			query: "foo=bar, name notin (baz,qux)",
 			expect: query.Query{
 				Predicates: []query.Predicate{
-					query.Predicate{
+					{
 						Label:    "foo",
 						Operator: "=",
 						Value:    "bar",
 					},
-					query.Predicate{
+					{
 						Label:    "name",
 						Operator: "notin",
 						Value:    []string{"baz", "qux"},

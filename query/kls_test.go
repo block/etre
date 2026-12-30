@@ -353,8 +353,8 @@ func TestParseInvalid(t *testing.T) {
 
 		// Invalid inner chars
 		"label name=val",
-		//"label<name=val", // ambiguous, cannot reliably parse
-		//"label>name=val", // ambiguous, cannot reliably parse
+		// "label<name=val", // ambiguous, cannot reliably parse
+		// "label>name=val", // ambiguous, cannot reliably parse
 		"label%name=val",
 		"label&name=val",
 		"label?name=val",

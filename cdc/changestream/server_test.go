@@ -23,7 +23,6 @@ var (
 	client *mongo.Client
 	coll   map[string]*mongo.Collection
 
-	username    = "test_user"
 	entityType  = "cdc"
 	entityTypes = []string{entityType}
 )
@@ -45,7 +44,7 @@ func setup(t *testing.T) {
 // --------------------------------------------------------------------------
 
 func TestServer(t *testing.T) {
-	//etre.DebugEnabled = true
+	// etre.DebugEnabled = true
 	setup(t)
 
 	server := changestream.NewMongoDBServer(changestream.ServerConfig{
@@ -53,7 +52,7 @@ func TestServer(t *testing.T) {
 		MaxClients:    1,
 		BufferSize:    1,
 	})
-	go server.Run()
+	go func() { _ = server.Run() }()
 	defer server.Stop()
 	time.Sleep(200 * time.Millisecond) // given server.Run() a moment to start
 
@@ -89,7 +88,7 @@ func TestServerClientBlock(t *testing.T) {
 		MaxClients:    1,
 		BufferSize:    0,
 	})
-	go server.Run()
+	go func() { _ = server.Run() }()
 	defer server.Stop()
 	time.Sleep(200 * time.Millisecond) // given server.Run() a moment to start
 
@@ -118,7 +117,7 @@ func TestServerStop(t *testing.T) {
 		MaxClients:    1,
 		BufferSize:    0,
 	})
-	go server.Run()
+	go func() { _ = server.Run() }()
 	time.Sleep(200 * time.Millisecond) // given server.Run() a moment to start
 
 	stream, err := server.Watch("c1")

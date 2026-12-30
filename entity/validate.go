@@ -77,7 +77,7 @@ func (v validator) Entities(entities []etre.Entity, op byte) error {
 					Type: "empty-string-label",
 				}
 			}
-			if strings.IndexAny(label, " \t") != -1 {
+			if strings.ContainsAny(label, " \t") {
 				return ValidationError{
 					Err:  fmt.Errorf("label cannot have whitesspace: '%s' (entity index %d)", label, i),
 					Type: "label-has-whitespace",

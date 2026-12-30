@@ -6,6 +6,7 @@ package es
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -60,29 +61,29 @@ func Run(ctx app.Context) {
 	cmdLine = config.ParseCommandLine(def)
 
 	// es --version and exit
-	if cmdLine.Options.Version {
+	if cmdLine.Version {
 		fmt.Println("es " + etre.VERSION)
 		os.Exit(0)
 	}
 
 	// Print help and exit if --help or nothing given on cmd line
-	if cmdLine.Options.Help || (len(cmdLine.Args) == 0 && (!cmdLine.Options.Delete && !cmdLine.Options.Update)) {
+	if cmdLine.Help || (len(cmdLine.Args) == 0 && (!cmdLine.Delete && !cmdLine.Update)) {
 		config.Help()
 		os.Exit(0)
 	}
 
 	// Validate cmd line options and args
 	writeOptions := 0
-	if cmdLine.Options.Delete {
+	if cmdLine.Delete {
 		writeOptions++
 	}
-	if cmdLine.Options.DeleteLabel {
+	if cmdLine.DeleteLabel {
 		writeOptions++
 	}
-	if cmdLine.Options.Update {
+	if cmdLine.Update {
 		writeOptions++
 	}
-	if cmdLine.Options.Insert {
+	if cmdLine.Insert {
 		writeOptions++
 	}
 	if writeOptions > 1 {
@@ -91,7 +92,8 @@ func Run(ctx app.Context) {
 		os.Exit(1)
 	}
 
-	if cmdLine.Options.Delete { // --delete
+	switch {
+	case cmdLine.Delete: // --delete
 		if len(cmdLine.Args) < 2 {
 			config.Help()
 			fmt.Fprintf(os.Stderr, "Not enough arguments for --delete: entity and id are required\n")
@@ -103,7 +105,7 @@ func Run(ctx app.Context) {
 				len(cmdLine.Args[2:]), cmdLine.Args[2:])
 			os.Exit(1)
 		}
-	} else if cmdLine.Options.DeleteLabel { // --delete-label
+	case cmdLine.DeleteLabel: // --delete-label
 		if len(cmdLine.Args) < 3 {
 			config.Help()
 			fmt.Fprintf(os.Stderr, "Not enough arguments for --delete-label: entity, id, and label are required\n")
@@ -115,20 +117,20 @@ func Run(ctx app.Context) {
 				len(cmdLine.Args[3:]), cmdLine.Args[3:])
 			os.Exit(1)
 		}
-	} else if cmdLine.Options.Update { // --update
+	case cmdLine.Update: // --update
 		if len(cmdLine.Args) < 3 {
 			config.Help()
 			fmt.Fprintf(os.Stderr, "Not enough arguments for --update: entity, id, and patches are required\n")
 			os.Exit(1)
 		}
-	} else if cmdLine.Options.Insert { // --insert
+	case cmdLine.Insert: // --insert
 		if len(cmdLine.Args) < 2 {
 			config.Help()
 			fmt.Fprintf(os.Stderr, "Not enough arguments for --insert: entity and patches are required\n")
 			os.Exit(1)
 		}
-	} else if cmdLine.Options.Watch { // --watch
-	} else { // query
+	case cmdLine.Watch: // --watch
+	default: // query
 		if len(cmdLine.Args) < 2 {
 			config.Help()
 			fmt.Fprintf(os.Stderr, "Not enough arguments for query: entity and query are required\n")
@@ -137,15 +139,15 @@ func Run(ctx app.Context) {
 	}
 
 	var set etre.Set
-	if cmdLine.Options.SetSize > 0 || cmdLine.Options.SetOp != "" || cmdLine.Options.SetId != "" {
-		if cmdLine.Options.SetSize == 0 || cmdLine.Options.SetOp == "" || cmdLine.Options.SetId == "" {
+	if cmdLine.SetSize > 0 || cmdLine.SetOp != "" || cmdLine.SetId != "" {
+		if cmdLine.SetSize == 0 || cmdLine.SetOp == "" || cmdLine.SetId == "" {
 			fmt.Fprintf(os.Stderr, "All three --set options (or environment variables: SET_OP, SET_ID, SET_SIZE) must be specified\n")
 			os.Exit(1)
 		}
 		set = etre.Set{
-			Op:   cmdLine.Options.SetOp,
-			Id:   cmdLine.Options.SetId,
-			Size: cmdLine.Options.SetSize,
+			Op:   cmdLine.SetOp,
+			Id:   cmdLine.SetId,
+			Size: cmdLine.SetSize,
 		}
 	}
 
@@ -156,7 +158,7 @@ func Run(ctx app.Context) {
 	etre.DebugEnabled = cmdLine.Debug
 
 	// Finalize options
-	var o config.Options = cmdLine.Options
+	o := cmdLine.Options
 	etre.Debug("options: %+v\n", o)
 	etre.Debug("set: %+v\n", set)
 
@@ -167,24 +169,24 @@ func Run(ctx app.Context) {
 	}
 	ctx.Options = o
 
-	if cmdLine.Options.Retry > 0 {
+	if cmdLine.Retry > 0 {
 		if _, err := time.ParseDuration(ctx.Options.RetryWait); err != nil {
-			printAndExit(fmt.Errorf("Invalid --retry-wait %s: %s", ctx.Options.RetryWait, err), ctx)
+			printAndExit(fmt.Errorf("Invalid --retry-wait %s: %w", ctx.Options.RetryWait, err), ctx)
 		}
 	}
 
 	if _, err := time.ParseDuration(ctx.Options.RetryWait); err != nil {
-		printAndExit(fmt.Errorf("invalid --retry-wait %s: %s", ctx.Options.RetryWait, err), ctx)
+		printAndExit(fmt.Errorf("invalid --retry-wait %s: %w", ctx.Options.RetryWait, err), ctx)
 	}
 
 	timeout, err := time.ParseDuration(ctx.Options.Timeout)
 	if err != nil {
-		printAndExit(fmt.Errorf("invalid --timeout %s: %s", ctx.Options.Timeout, err), ctx)
+		printAndExit(fmt.Errorf("invalid --timeout %s: %w", ctx.Options.Timeout, err), ctx)
 	}
 
 	queryTimeout, err := time.ParseDuration(ctx.Options.QueryTimeout)
 	if err != nil {
-		printAndExit(fmt.Errorf("invalid --query-timeout %s: %s", ctx.Options.Timeout, err), ctx)
+		printAndExit(fmt.Errorf("invalid --query-timeout %s: %w", ctx.Options.Timeout, err), ctx)
 	}
 
 	if queryTimeout >= timeout {
@@ -218,7 +220,7 @@ func Run(ctx app.Context) {
 	if ctx.Options.Watch {
 		if ctx.EntityType != "cdc" {
 			fmt.Fprintf(os.Stderr, "--watch requires cdc entity type but %s specified\n", ctx.EntityType)
-			os.Exit(1)
+			os.Exit(1) //nolint:gocritic // canceling the context does not matter on exit
 		}
 		wsAddr := "ws" + strings.TrimPrefix(ctx.Options.Addr, "http")
 		cdcClient := etre.NewCDCClient(wsAddr, nil, 100, ctx.Options.Debug)
@@ -255,8 +257,7 @@ func Run(ctx app.Context) {
 	var trace string
 	if ctx.Options.Trace != "" {
 		// Validate --trace because client and server do not
-		keyValPairs := strings.Split(ctx.Options.Trace, ",")
-		for _, kv := range keyValPairs {
+		for kv := range strings.SplitSeq(ctx.Options.Trace, ",") {
 			p := strings.SplitN(kv, "=", 2)
 			if len(p) != 2 {
 				fmt.Fprintf(os.Stderr, "Invalid trace string: '%s': key-value pair '%s' missing '=' between key and value\n",
@@ -291,7 +292,7 @@ func Run(ctx app.Context) {
 			etre.Debug("calling hook BeforeInsert")
 			err = ctx.Hooks.BeforeInsert(&ctx)
 			if err != nil {
-				printAndExit(fmt.Errorf("BeforeInsert hook failed: %s", err), ctx)
+				printAndExit(fmt.Errorf("BeforeInsert hook failed: %w", err), ctx)
 			}
 		}
 
@@ -325,7 +326,7 @@ func Run(ctx app.Context) {
 			etre.Debug("calling hook BeforeUpdate")
 			err = ctx.Hooks.BeforeUpdate(&ctx)
 			if err != nil {
-				printAndExit(fmt.Errorf("BeforeUpdate hook failed: %s", err), ctx)
+				printAndExit(fmt.Errorf("BeforeUpdate hook failed: %w", err), ctx)
 			}
 		}
 
@@ -359,7 +360,7 @@ func Run(ctx app.Context) {
 			etre.Debug("calling hook BeforeDelete")
 			err = ctx.Hooks.BeforeDelete(&ctx)
 			if err != nil {
-				printAndExit(fmt.Errorf("BeforeDelete hook failed: %s", err), ctx)
+				printAndExit(fmt.Errorf("BeforeDelete hook failed: %w", err), ctx)
 			}
 		}
 
@@ -406,7 +407,7 @@ func Run(ctx app.Context) {
 
 	if ctx.Hooks.BeforeQuery != nil {
 		etre.Debug("calling hook BeforeQuery")
-		ctx.Hooks.BeforeQuery(&ctx)
+		_ = ctx.Hooks.BeforeQuery(&ctx) // the error has always been ignored
 		etre.Debug("query: %s %s '%s'\n", ctx.EntityType, ctx.ReturnLabels, ctx.Query)
 	}
 
@@ -500,7 +501,7 @@ func Run(ctx app.Context) {
 		// return labels, they'll get all labels (above), sorted by label name.
 		for _, e := range entities {
 			for n, label := range returnLabels {
-				var val interface{} = e[label]
+				var val = e[label]
 				if val == nil {
 					// Entity probably doesn't have the label requested, so there's
 					// no value, which Go prints as "<nil>", which is misleading,
@@ -539,16 +540,16 @@ func writeResult(ctx app.Context, set etre.Set, wr etre.WriteResult, err error, 
 
 	// Errors?
 	if err != nil {
-		switch err {
-		case etre.ErrEntityNotFound:
+		switch {
+		case errors.Is(err, etre.ErrEntityNotFound):
 			if ctx.Options.Strict {
 				return false, fmt.Errorf("Not found: %s %s does not exist", ctx.EntityType, ctx.EntityId)
 			} else {
 				return false, nil
 			}
-		case etre.ErrNoQuery:
+		case errors.Is(err, etre.ErrNoQuery):
 			return false, fmt.Errorf("No query given")
-		case etre.ErrNoEntity:
+		case errors.Is(err, etre.ErrNoEntity):
 			return false, fmt.Errorf("No entity given")
 		default:
 			return false, err
@@ -570,7 +571,7 @@ func writeResult(ctx app.Context, set etre.Set, wr etre.WriteResult, err error, 
 }
 
 func printAndExit(err error, ctx app.Context) {
-	if err == etre.ErrClientTimeout {
+	if err == etre.ErrClientTimeout { //nolint:errorlint // print the whole message if the error is wrapped
 		fmt.Fprintf(os.Stderr, "Timeout waiting for response from %s (--timeout=%s)\n",
 			ctx.Options.Addr, ctx.Options.Timeout)
 	} else {
@@ -587,7 +588,7 @@ func parsePatches(ctx app.Context) (etre.Entity, error) {
 		etre.Debug("patch %d: '%s': %#v", i, kv, p)
 		if len(p) > 0 {
 			if ctx.Options.Strict {
-				if strings.IndexAny(p[0], " \t") != -1 {
+				if strings.ContainsAny(p[0], " \t") {
 					return patch, fmt.Errorf("Invalid patch: %s: label has whitespace", kv)
 				}
 			} else {

@@ -28,7 +28,7 @@ func NewGroup(groupNames []string, store Store) Metrics {
 		gm := store.Get(groupName) // returns Metrics
 		if gm == nil {
 			gm = NewGroupMetrics() // returns *groupMetrics
-			store.Add(gm, groupName)
+			_ = store.Add(gm, groupName)
 		}
 		groups[i] = NewGroupEntityMetrics(gm.(*groupMetrics))
 	}

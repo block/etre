@@ -3,6 +3,7 @@
 package entity
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/square/etre"
@@ -63,15 +64,14 @@ func Filter(q query.Query) bson.M {
 			filter[p.Label] = bson.M{"$exists": false}
 		default:
 			if p.Label == etre.META_LABEL_ID {
-				switch p.Value.(type) {
+				switch v := p.Value.(type) {
 				case string:
-					id, _ := bson.ObjectIDFromHex(p.Value.(string))
+					id, _ := bson.ObjectIDFromHex(v)
 					filter[p.Label] = bson.M{operatorMap[p.Operator]: id}
 				case []string:
-					vals := p.Value.([]string)
-					oids := make([]bson.ObjectID, len(vals))
-					for i, v := range vals {
-						oids[i], _ = bson.ObjectIDFromHex(v)
+					oids := make([]bson.ObjectID, len(v))
+					for i, id := range v {
+						oids[i], _ = bson.ObjectIDFromHex(id)
 					}
 					filter[p.Label] = bson.M{operatorMap[p.Operator]: oids}
 				case bson.ObjectID:
@@ -100,16 +100,14 @@ func IsDupeKeyError(err error) error {
 	//     }
 	//   }
 	// }
-	if _, ok := err.(mongo.WriteException); ok {
-		we := err.(mongo.WriteException)
+	if we, ok := errors.AsType[mongo.WriteException](err); ok {
 		for _, e := range we.WriteErrors {
 			if e.Code == dupeKeyCode {
 				return e
 			}
 		}
 	}
-	if _, ok := err.(mongo.CommandError); ok {
-		ce := err.(mongo.CommandError)
+	if ce, ok := errors.AsType[mongo.CommandError](err); ok {
 		if ce.Code == dupeKeyCode {
 			return ce
 		}

@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -31,14 +32,11 @@ import (
 	"github.com/square/etre/query"
 )
 
-func init() {
-	rand.Seed(time.Now().UnixNano())
-}
+type contextKey string
 
-const reqKey = "rc"
+const reqKey contextKey = "rc"
 
 type req struct {
-	ctx        context.Context
 	caller     auth.Caller
 	wo         entity.WriteOp
 	gm         metrics.Metrics
@@ -145,11 +143,10 @@ func NewAPI(appCtx app.Context) *API {
 		write := isWriteRequest(r.Method)
 		if write {
 			wr := etre.WriteResult{Error: &err}
-			json.NewEncoder(w).Encode(wr)
+			_ = json.NewEncoder(w).Encode(wr)
 		} else {
-			json.NewEncoder(w).Encode(err)
+			_ = json.NewEncoder(w).Encode(err)
 		}
-		return
 	})
 
 	api.srv = &http.Server{
@@ -384,7 +381,7 @@ func (api *API) requestWrapper(next http.Handler) http.Handler {
 		// //////////////////////////////////////////////////////////////////////
 
 		// Record query latency (response time) in milliseconds
-		queryLatency := time.Now().Sub(t0)
+		queryLatency := time.Since(t0)
 		gm.Val(metrics.LatencyMs, int64(queryLatency/time.Millisecond))
 
 		// Did the query take too long (miss SLA)?
@@ -629,10 +626,10 @@ func (api *API) getEntitiesHandler(w http.ResponseWriter, r *http.Request) {
 		// We don't do this before the for loop because we don't want to write the opening bracket if there is a database
 		// error in the first record returned.
 		if count == 0 {
-			finalWriter.Write([]byte("["))
+			_, _ = finalWriter.Write([]byte("["))
 			encoder = json.NewEncoder(finalWriter)
 		} else {
-			finalWriter.Write([]byte(","))
+			_, _ = finalWriter.Write([]byte(","))
 		}
 
 		// Write the record and handle the error.
@@ -665,10 +662,10 @@ func (api *API) getEntitiesHandler(w http.ResponseWriter, r *http.Request) {
 	// Clean up the JSON array
 	if count == 0 {
 		// Never saw any data. Write an empty array.
-		finalWriter.Write([]byte("[]"))
+		_, _ = finalWriter.Write([]byte("[]"))
 	} else {
 		// We wrote some data, now we need to close the array
-		finalWriter.Write([]byte("]")) // end of JSON array
+		_, _ = finalWriter.Write([]byte("]")) // end of JSON array
 	}
 
 	if gzw != nil {
@@ -894,7 +891,7 @@ func (api *API) getEntityHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	json.NewEncoder(w).Encode(entity)
+	_ = json.NewEncoder(w).Encode(entity)
 }
 
 // getLabelsHandler godoc
@@ -926,7 +923,7 @@ func (api *API) getLabelsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	json.NewEncoder(w).Encode(entity.Labels())
+	_ = json.NewEncoder(w).Encode(entity.Labels())
 }
 
 // --------------------------------------------------------------------------
@@ -1026,12 +1023,11 @@ func (api *API) putEntityHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Patch one entity by ID
 	entities, err = api.es.UpdateEntities(ctx, rc.wo, q, patch)
-	if err != nil {
-		goto reply
-	} else if len(entities) == 0 {
+	switch {
+	case err != nil: // WriteResult reports it
+	case len(entities) == 0:
 		err = ErrNotFound
-		goto reply
-	} else {
+	default:
 		rc.gm.Inc(metrics.Updated, 1)
 	}
 
@@ -1070,15 +1066,14 @@ func (api *API) deleteEntityHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Delete one entity by ID
 	entities, err = api.es.DeleteEntities(ctx, rc.wo, q)
-	if err != nil {
-		goto reply
-	} else if len(entities) == 0 {
+	switch {
+	case err != nil: // WriteResult reports it
+	case len(entities) == 0:
 		err = ErrNotFound
-	} else {
+	default:
 		rc.gm.Inc(metrics.Deleted, 1)
 	}
 
-reply:
 	api.WriteResult(rc, w, entities, err)
 }
 
@@ -1121,7 +1116,7 @@ func (api *API) deleteLabelHandler(w http.ResponseWriter, r *http.Request) {
 	// Delete label from entity
 	diff, err = api.es.DeleteLabel(ctx, rc.wo, label)
 	if err != nil {
-		if err == etre.ErrEntityNotFound {
+		if errors.Is(err, etre.ErrEntityNotFound) {
 			err = nil // delete is idempotent
 		}
 	}
@@ -1164,7 +1159,7 @@ func (api *API) metricsHandler(w http.ResponseWriter, r *http.Request) {
 	groups := api.metricsStore.Names()
 	if len(groups) == 0 { // no user-defined metric groups
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(all)
+		_ = json.NewEncoder(w).Encode(all)
 		return
 	}
 
@@ -1183,7 +1178,7 @@ func (api *API) metricsHandler(w http.ResponseWriter, r *http.Request) {
 		all.Groups[i] = r.Groups[0]
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(all)
+	_ = json.NewEncoder(w).Encode(all)
 }
 
 // statusHandler godoc
@@ -1198,7 +1193,7 @@ func (api *API) statusHandler(w http.ResponseWriter, r *http.Request) {
 		"version": etre.VERSION,
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(status)
+	_ = json.NewEncoder(w).Encode(status)
 }
 
 // --------------------------------------------------------------------------
@@ -1242,10 +1237,9 @@ func (api *API) changesHandler(w http.ResponseWriter, r *http.Request) {
 	stream := api.streamFactory.Make(clientId)
 	client := changestream.NewWebsocketClient(clientId, wsConn, stream)
 	if err := client.Run(); err != nil {
-		switch err {
-		case changestream.ErrWebsocketClosed:
+		if errors.Is(err, changestream.ErrWebsocketClosed) {
 			log.Printf("CDC: %s: closed connection", clientId)
-		default:
+		} else {
 			log.Printf("CDC: %s: lost connection: %s", clientId, err)
 		}
 	}
@@ -1254,10 +1248,10 @@ func (api *API) changesHandler(w http.ResponseWriter, r *http.Request) {
 // Return error on read. Writes always return an etre.WriteResult by calling WriteResult.
 func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
 	api.systemMetrics.Inc(metrics.Error, 1)
-	var httpStatus = http.StatusInternalServerError
-	var ret interface{}
+	var httpStatus int
+	var ret any
 	log.Printf("API READ ERROR: %v", err)
-	switch v := err.(type) {
+	switch v := err.(type) { //nolint:errorlint // matching wrapped errors would change the HTTP status sent to clients
 	case etre.Error:
 		maybeInc(metrics.ClientError, 1, rc.gm)
 		httpStatus = v.HTTPStatus
@@ -1279,17 +1273,16 @@ func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
 		}
 		httpStatus = v.HTTPStatus
 	case entity.DbError:
-		dbErr := err.(entity.DbError)
-		if dbErr.Err == context.DeadlineExceeded {
+		if v.Err == context.DeadlineExceeded { //nolint:errorlint // a wrapped deadline can be a driver timeout, such as no reachable server, which is a db error
 			maybeInc(metrics.QueryTimeout, 1, rc.gm)
 		} else {
 			maybeInc(metrics.DbError, 1, rc.gm)
 		}
 		ret = etre.Error{
-			Message:    dbErr.Error(),
-			Type:       dbErr.Type,
+			Message:    v.Error(),
+			Type:       v.Type,
 			HTTPStatus: http.StatusServiceUnavailable,
-			EntityId:   dbErr.EntityId,
+			EntityId:   v.EntityId,
 		}
 		httpStatus = http.StatusServiceUnavailable
 	default:
@@ -1298,14 +1291,14 @@ func (api *API) readError(rc *req, w http.ResponseWriter, err error) {
 	}
 
 	w.WriteHeader(httpStatus)
-	json.NewEncoder(w).Encode(ret)
+	_ = json.NewEncoder(w).Encode(ret)
 }
 
 // Return an etre.WriteResult for all writes, successful of not. ids are the
 // writes from entity.Store calls, which is why it can be different types.
 // ids and err are not mutually exclusive; writes can be partially successful.
-func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err error) {
-	var httpStatus = http.StatusInternalServerError
+func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids any, err error) {
+	var httpStatus int
 	var wr etre.WriteResult
 	var writes []etre.Write
 
@@ -1313,13 +1306,10 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 	if err != nil {
 		log.Printf("API WRITE ERROR: %v", err)
 		api.systemMetrics.Inc(metrics.Error, 1)
-		switch v := err.(type) {
+		switch v := err.(type) { //nolint:errorlint // matching wrapped errors would change the HTTP status sent to clients
 		case etre.Error:
 			wr.Error = &v
-			switch err {
-			case ErrNotFound:
-				// Not an error
-			default:
+			if !errors.Is(err, ErrNotFound) { // not found is not an error
 				maybeInc(metrics.ClientError, 1, rc.gm)
 			}
 		case entity.ValidationError:
@@ -1330,7 +1320,7 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 				HTTPStatus: http.StatusBadRequest,
 			}
 		case entity.DbError:
-			if err.(entity.DbError).Err == context.DeadlineExceeded {
+			if v.Err == context.DeadlineExceeded { //nolint:errorlint // a wrapped deadline can be a driver timeout, such as no reachable server, which is a db error
 				maybeInc(metrics.QueryTimeout, 1, rc.gm)
 			} else {
 				maybeInc(metrics.DbError, 1, rc.gm)
@@ -1381,12 +1371,11 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 
 	// Map writes to []etre.Write
 	if ids != nil {
-		switch ids.(type) {
+		switch ids := ids.(type) {
 		case []etre.Entity:
 			// Diffs from UpdateEntities and DeleteEntities
-			diffs := ids.([]etre.Entity)
-			writes = make([]etre.Write, len(diffs))
-			for i, diff := range diffs {
+			writes = make([]etre.Write, len(ids))
+			for i, diff := range ids {
 				// _id from db is bson.ObjectID, convert to string
 				id := diff["_id"].(bson.ObjectID).Hex()
 				writes[i] = etre.Write{
@@ -1397,7 +1386,6 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 			}
 		case []string:
 			// Entity _id from CreateEntities
-			ids := ids.([]string)
 			writes = make([]etre.Write, len(ids))
 			for i, id := range ids {
 				writes[i] = etre.Write{
@@ -1412,7 +1400,7 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 		case etre.Entity:
 			var id string // default empty string
 			// Entity from DeleteLabel
-			diff := ids.(etre.Entity)
+			diff := ids
 
 			// _id from db is bson.ObjectID, convert to string
 			if diff != nil && diff["_id"] != nil {
@@ -1432,7 +1420,7 @@ func (api *API) WriteResult(rc *req, w http.ResponseWriter, ids interface{}, err
 	}
 
 	w.WriteHeader(httpStatus)
-	json.NewEncoder(w).Encode(wr)
+	_ = json.NewEncoder(w).Encode(wr)
 }
 
 func writeOp(r *http.Request, caller auth.Caller) entity.WriteOp {
@@ -1460,7 +1448,7 @@ func writeOp(r *http.Request, caller auth.Caller) entity.WriteOp {
 	return wo
 }
 
-func maybeInc(metric byte, n int64, v interface{}) {
+func maybeInc(metric byte, n int64, v any) {
 	if v == nil {
 		return
 	}

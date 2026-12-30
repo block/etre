@@ -3,7 +3,6 @@
 package metrics_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -13,11 +12,6 @@ import (
 	"github.com/square/etre"
 	"github.com/square/etre/metrics"
 )
-
-func dump(v interface{}, t *testing.T) {
-	bytes, _ := json.MarshalIndent(v, "", "  ")
-	t.Log(string(bytes))
-}
 
 func TestEntityMetrics(t *testing.T) {
 	// Basic, full metric test: a stroable metrics instance accessed via
@@ -98,7 +92,7 @@ func TestEntityMetrics(t *testing.T) {
 					InvalidEntityType: 203,
 				},
 				Entity: map[string]*etre.MetricsEntityReport{
-					"t1": &etre.MetricsEntityReport{
+					"t1": {
 						EntityType: "t1",
 						Query: &etre.MetricsQueryReport{
 							Query:          100,
@@ -145,26 +139,26 @@ func TestEntityMetrics(t *testing.T) {
 							QueryTimeout:   130,
 						},
 						Label: map[string]*etre.MetricsLabelReport{
-							"lr": &etre.MetricsLabelReport{
+							"lr": {
 								Read: 1,
 							},
-							"lu": &etre.MetricsLabelReport{
+							"lu": {
 								Update: 1,
 							},
-							"ld": &etre.MetricsLabelReport{
+							"ld": {
 								Delete: 1,
 							},
-							"la": &etre.MetricsLabelReport{
+							"la": {
 								Read:   2,
 								Update: 2,
 								Delete: 2,
 							},
 						},
 						Trace: map[string]map[string]int64{
-							"app": map[string]int64{
+							"app": {
 								"app1": 2,
 							},
-							"user": map[string]int64{
+							"user": {
 								"user1": 1,
 								"user2": 1,
 							},
@@ -203,7 +197,7 @@ func TestMultipleEntityMetrics(t *testing.T) {
 				Group:   "",
 				Request: &etre.MetricsRequestReport{},
 				Entity: map[string]*etre.MetricsEntityReport{
-					"t1": &etre.MetricsEntityReport{
+					"t1": {
 						EntityType: "t1",
 						Query: &etre.MetricsQueryReport{
 							Query: 2,
@@ -211,7 +205,7 @@ func TestMultipleEntityMetrics(t *testing.T) {
 						Label: map[string]*etre.MetricsLabelReport{},
 						Trace: map[string]map[string]int64{},
 					},
-					"t2": &etre.MetricsEntityReport{
+					"t2": {
 						EntityType: "t2",
 						Query: &etre.MetricsQueryReport{
 							Query: 3,
@@ -240,18 +234,18 @@ func TestSharedEntityMetrics(t *testing.T) {
 	em1.EntityType("t1")
 	em2.EntityType("t1")
 
-	done1 := make(chan interface{})
-	done2 := make(chan interface{})
+	done1 := make(chan any)
+	done2 := make(chan any)
 	go func() {
 		defer close(done1)
-		for i := 0; i < 5; i++ {
+		for range 5 {
 			em1.Inc(metrics.Read, 1)
 			time.Sleep(5 * time.Millisecond)
 		}
 	}()
 	go func() {
 		defer close(done2)
-		for i := 0; i < 5; i++ {
+		for range 5 {
 			em2.Inc(metrics.Write, 1)
 			time.Sleep(5 * time.Millisecond)
 		}
@@ -269,7 +263,7 @@ func TestSharedEntityMetrics(t *testing.T) {
 				Group:   "",
 				Request: &etre.MetricsRequestReport{},
 				Entity: map[string]*etre.MetricsEntityReport{
-					"t1": &etre.MetricsEntityReport{
+					"t1": {
 						EntityType: "t1",
 						Query: &etre.MetricsQueryReport{
 							Read:  5,
@@ -303,7 +297,7 @@ func TestMemoryStore(t *testing.T) {
 				Group:   "",
 				Request: &etre.MetricsRequestReport{},
 				Entity: map[string]*etre.MetricsEntityReport{
-					"t1": &etre.MetricsEntityReport{
+					"t1": {
 						EntityType: "t1",
 						Query: &etre.MetricsQueryReport{
 							Read:  1,

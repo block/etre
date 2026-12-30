@@ -108,7 +108,7 @@ func assertValidationError(t *testing.T, err error, expectedType string) {
 	if err == nil {
 		return
 	}
-	ve, ok := err.(entity.ValidationError)
+	ve, ok := err.(entity.ValidationError) //nolint:errorlint // the API needs it unwrapped
 	assert.True(t, ok)
 	if !ok {
 		return

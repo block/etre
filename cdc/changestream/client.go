@@ -65,7 +65,7 @@ func (f *WebsocketClient) Run() error {
 		}
 
 		// Assume it's a control message since that's all we should ever receive.
-		var msg map[string]interface{}
+		var msg map[string]any
 		if err := json.Unmarshal(bytes, &msg); err != nil {
 			return f.sendError(err)
 		}
@@ -100,7 +100,7 @@ func (f *WebsocketClient) Ping(timeout time.Duration) etre.Latency {
 	// and send() will do that for us.
 
 	var lag etre.Latency
-	ping := map[string]interface{}{
+	ping := map[string]any{
 		"control": "ping",
 		"srcTs":   time.Now().UnixNano(),
 	}
@@ -124,7 +124,7 @@ func (f *WebsocketClient) Ping(timeout time.Duration) etre.Latency {
 // --------------------------------------------------------------------------
 
 // control handles a control message from the client.
-func (f *WebsocketClient) control(msg map[string]interface{}, now time.Time) error {
+func (f *WebsocketClient) control(msg map[string]any, now time.Time) error {
 	f.Lock()
 	defer f.Unlock()
 
@@ -226,7 +226,8 @@ func (f *WebsocketClient) runStreamer(startTs int64) {
 	if sendErr != nil {
 		log.Printf("Error sending event to cdc client %s, shutting down: %s", f.clientId, sendErr)
 	} else {
-		f.sendError(fmt.Errorf("Steamer closed channel (error: %v), shutting down", f.stream.Error()))
+		// Not %w because the stream error can be nil
+		_ = f.sendError(fmt.Errorf("Steamer closed channel (error: %v), shutting down", f.stream.Error())) //nolint:errorlint
 	}
 	f.Unlock()
 
@@ -235,7 +236,7 @@ func (f *WebsocketClient) runStreamer(startTs int64) {
 
 func (f *WebsocketClient) sendError(err error) error {
 	etre.Debug("Error to client: %s", err)
-	msg := map[string]interface{}{
+	msg := map[string]any{
 		"control": "error",
 		"error":   err.Error(),
 	}
@@ -246,12 +247,12 @@ func (f *WebsocketClient) sendError(err error) error {
 	return err
 }
 
-func (f *WebsocketClient) send(v interface{}) error {
+func (f *WebsocketClient) send(v any) error {
 	f.wsMutex.Lock()
 	defer f.wsMutex.Unlock()
-	f.wsConn.SetWriteDeadline(time.Now().Add(time.Duration(etre.CDC_WRITE_TIMEOUT) * time.Second))
+	_ = f.wsConn.SetWriteDeadline(time.Now().Add(time.Duration(etre.CDC_WRITE_TIMEOUT) * time.Second))
 	if err := f.wsConn.WriteJSON(v); err != nil {
-		return fmt.Errorf("websocket write error: %s", err)
+		return fmt.Errorf("websocket write error: %w", err)
 	}
 	return nil
 }

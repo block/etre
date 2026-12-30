@@ -310,7 +310,7 @@ func TestQueryErrorsTimeout(t *testing.T) {
 	// Test that GET /entities/:type?query=Q handles a database timeout correctly.
 	// Db errors (and only db errors return HTTP 503 "Service Unavailable".
 	store := mock.EntityStore{
-		StreamEntitiesFunc: func(ctx context.Context, entityType string, q query.Query, f etre.QueryFilter) <-chan entity.EntityResult {
+		StreamEntitiesFunc: func(_ context.Context, entityType string, q query.Query, f etre.QueryFilter) <-chan entity.EntityResult {
 			ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 			defer cancel()
 			<-ctx.Done()
@@ -449,14 +449,14 @@ func TestResponseCompression(t *testing.T) {
 	// Make the http request.
 	etreurl := server.url + etre.API_ROOT + "/entities/" + entityType +
 		"?query=" + url.QueryEscape("foo=bar")
-	req, err := http.NewRequest("GET", etreurl, nil)
+	req, err := http.NewRequestWithContext(t.Context(), "GET", etreurl, nil)
 	require.NoError(t, err)
 
 	// Make the request
 	// Note that the http client automatically enables gzip, so we don't have to set the "Accept-Encoding" header.
 	res, err := http.DefaultClient.Do(req)
-	defer res.Body.Close()
 	require.NoError(t, err)
+	defer res.Body.Close()
 
 	// The http client strips the "Content-Encoding" header so we can't check it directly.
 	// Instead, we have to check the "Uncompressed" flag, which will be *true* if the content came back compressed and was decompressed by the http client.
@@ -476,10 +476,44 @@ func fixLatencyMetric(t *testing.T, max int, expect, actual []mock.MetricMethodA
 		// Something else is wrong, the test is going to fail anyway. Let it fail.
 		return
 	}
-	for i, _ := range actual {
+	for i := range actual {
 		if actual[i].Metric == metrics.LatencyMs && expect[i].Metric == metrics.LatencyMs && actual[i].Method == expect[i].Method {
 			assert.True(t, actual[i].IntVal >= 0 && actual[i].IntVal <= int64(max), "Latency metric value %d must be between 0 and %d.", actual[i].IntVal, max)
 			expect[i].IntVal = actual[i].IntVal
 		}
+	}
+}
+
+func TestDbErrorMetricWrappedDeadline(t *testing.T) {
+	// The driver wraps context.DeadlineExceeded when it can't reach a server.
+	// That's a db error, not a query timeout.
+	dbErr := entity.DbError{Err: fmt.Errorf("server selection error: %w", context.DeadlineExceeded), Type: "db-test"}
+	store := mock.EntityStore{
+		ReadEntityFunc: func(context.Context, string, string, etre.QueryFilter) (etre.Entity, error) {
+			return nil, dbErr
+		},
+		CreateEntitiesFunc: func(context.Context, entity.WriteOp, []etre.Entity) ([]string, error) {
+			return nil, dbErr
+		},
+	}
+	server := setup(t, defaultConfig, store)
+	defer server.ts.Close()
+
+	tests := []struct {
+		method, path string
+		payload      []byte
+	}{
+		{http.MethodGet, "/entity/" + entityType + "/" + testEntityIds[0], nil},
+		{http.MethodPost, "/entity/" + entityType, []byte(`{"a":"b"}`)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method, func(t *testing.T) {
+			server.metricsrec.Reset()
+			var got any
+			_, err := test.MakeHTTPRequest(tt.method, server.url+etre.API_ROOT+tt.path, tt.payload, &got)
+			require.NoError(t, err)
+			assert.Contains(t, server.metricsrec.Called, mock.MetricMethodArgs{Method: "Inc", Metric: metrics.DbError, IntVal: 1})
+			assert.NotContains(t, server.metricsrec.Called, mock.MetricMethodArgs{Method: "Inc", Metric: metrics.QueryTimeout, IntVal: 1})
+		})
 	}
 }

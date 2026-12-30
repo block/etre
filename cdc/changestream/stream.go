@@ -95,8 +95,6 @@ type ServerStream struct {
 
 	buffMux *sync.Mutex
 	buff    []etre.CDCEvent
-
-	serverClosed bool
 }
 
 // newStreamer creates a streamer that uses the provided Poller and Store

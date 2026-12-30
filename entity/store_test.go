@@ -4,6 +4,7 @@ package entity_test
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func setup(t *testing.T, cdcm *mock.CDCStore) entity.Store {
 		t.Log(err)
 	}
 	idx := mongo.IndexModel{
-		Keys:    bson.D{{"x", 1}},
+		Keys:    bson.D{{Key: "x", Value: 1}},
 		Options: options.Index().SetUnique(true),
 	}
 	_, err = iv.CreateOne(context.TODO(), idx)
@@ -82,8 +83,8 @@ func setup(t *testing.T, cdcm *mock.CDCStore) entity.Store {
 	return entity.NewStore(coll, cdcm, testConfig)
 }
 
-func docs(entities []etre.Entity) []interface{} {
-	docs := make([]interface{}, len(entities))
+func docs(entities []etre.Entity) []any {
+	docs := make([]any, len(entities))
 	for i, e := range entities {
 		docs[i] = e
 	}
@@ -307,9 +308,9 @@ func TestCreateEntitiesMultiple(t *testing.T) {
 	store := setup(t, cdcm)
 
 	testData := []etre.Entity{
-		etre.Entity{"x": 7},
-		etre.Entity{"x": 8},
-		etre.Entity{"x": 9, "_setId": "343", "_setOp": "something", "_setSize": 1},
+		{"x": 7},
+		{"x": 8},
+		{"x": 9, "_setId": "343", "_setOp": "something", "_setSize": 1},
 	}
 	ids, err := store.CreateEntities(context.Background(), wo, testData)
 	require.NoError(t, err)
@@ -378,13 +379,13 @@ func TestCreateEntitiesMultiplePartialSuccess(t *testing.T) {
 
 	// Expect first two documents to be inserted and third to fail
 	testData := []etre.Entity{
-		etre.Entity{"x": 5}, // ok
-		etre.Entity{"x": 6}, // dupe
-		etre.Entity{"x": 7}, // would be ok but blocked by dupe
+		{"x": 5}, // ok
+		{"x": 6}, // dupe
+		{"x": 7}, // would be ok but blocked by dupe
 	}
 	ids, err := store.CreateEntities(context.Background(), wo, testData)
 	require.Error(t, err)
-	dberr, ok := err.(entity.DbError)
+	dberr, ok := err.(entity.DbError) //nolint:errorlint // the API needs it unwrapped
 	require.True(t, ok, "got error type %#v, expected entity.DbError", err)
 	assert.Equal(t, "duplicate-entity", dberr.Type)
 	assert.Len(t, ids, 1)
@@ -693,7 +694,7 @@ func TestUpdateEntitiesDuplicate(t *testing.T) {
 	}
 	gotDiffs, err := store.UpdateEntities(context.Background(), wo1, q, patch)
 	require.Error(t, err)
-	dberr, ok := err.(entity.DbError)
+	dberr, ok := err.(entity.DbError) //nolint:errorlint // the API needs it unwrapped
 	require.True(t, ok, "got error type %#v, expected entity.DbError", err)
 	assert.Equal(t, "duplicate-entity", dberr.Type)
 	assert.Empty(t, gotDiffs)
@@ -802,9 +803,7 @@ func TestDeleteLabel(t *testing.T) {
 	require.NoError(t, err)
 
 	e := etre.Entity{}
-	for k, v := range testNodes[0] {
-		e[k] = v
-	}
+	maps.Copy(e, testNodes[0])
 	delete(e, "foo")                  // because we deleted the label
 	e["_rev"] = e["_rev"].(int64) + 1 // because we deleted the label
 	expectNew := []etre.Entity{e}

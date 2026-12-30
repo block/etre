@@ -219,7 +219,7 @@ func TestTraceHeader(t *testing.T) {
 	man := auth.NewManager(nil, plugin)
 
 	// Good values are put in Trace automatically
-	req, _ := http.NewRequest("GET", "http://example.com", nil)
+	req, _ := http.NewRequestWithContext(t.Context(), "GET", "http://example.com", nil)
 	req.Header.Set(etre.TRACE_HEADER, "app=foo,host=bar")
 	expectCaller := auth.Caller{
 		Name:         "",
@@ -234,7 +234,7 @@ func TestTraceHeader(t *testing.T) {
 	assert.Equal(t, expectCaller, gotCaller)
 
 	// Bad values are silently ignored
-	req, _ = http.NewRequest("GET", "http://example.com", nil)
+	req, _ = http.NewRequestWithContext(t.Context(), "GET", "http://example.com", nil)
 	req.Header.Set(etre.TRACE_HEADER, "app=foo,host") // "host" should be "host=val"
 	expectCaller.Trace = map[string]string{
 		"app": "foo",
@@ -243,7 +243,7 @@ func TestTraceHeader(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, expectCaller, gotCaller)
 
-	req, _ = http.NewRequest("GET", "http://example.com", nil)
+	req, _ = http.NewRequestWithContext(t.Context(), "GET", "http://example.com", nil)
 	req.Header.Set(etre.TRACE_HEADER, "") // empty value
 	expectCaller.Trace = nil
 	gotCaller, err = man.Authenticate(req)
@@ -261,7 +261,7 @@ func TestTraceHeader(t *testing.T) {
 		},
 	}
 	man = auth.NewManager(nil, p2)
-	req, _ = http.NewRequest("GET", "http://example.com", nil)
+	req, _ = http.NewRequestWithContext(t.Context(), "GET", "http://example.com", nil)
 	req.Header.Set(etre.TRACE_HEADER, "app=foo,host=bar")
 	expectCaller = auth.Caller{
 		Name: "foo",
