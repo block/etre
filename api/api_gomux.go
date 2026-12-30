@@ -38,7 +38,6 @@ func init() {
 const reqKey = "rc"
 
 type req struct {
-	ctx        context.Context
 	caller     auth.Caller
 	wo         entity.WriteOp
 	gm         metrics.Metrics

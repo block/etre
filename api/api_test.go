@@ -35,7 +35,6 @@ var (
 	addr       = "http://localhost"
 	entityType = "nodes"
 	validate   = entity.NewValidator([]string{entityType})
-	cfg        config.Config
 )
 
 type server struct {

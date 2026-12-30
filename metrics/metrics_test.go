@@ -3,7 +3,6 @@
 package metrics_test
 
 import (
-	"encoding/json"
 	"testing"
 	"time"
 
@@ -13,11 +12,6 @@ import (
 	"github.com/square/etre"
 	"github.com/square/etre/metrics"
 )
-
-func dump(v interface{}, t *testing.T) {
-	bytes, _ := json.MarshalIndent(v, "", "  ")
-	t.Log(string(bytes))
-}
 
 func TestEntityMetrics(t *testing.T) {
 	// Basic, full metric test: a stroable metrics instance accessed via

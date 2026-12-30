@@ -23,7 +23,6 @@ var (
 	client *mongo.Client
 	coll   map[string]*mongo.Collection
 
-	username    = "test_user"
 	entityType  = "cdc"
 	entityTypes = []string{entityType}
 )

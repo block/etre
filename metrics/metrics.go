@@ -9,10 +9,8 @@ import (
 )
 
 var (
-	defaultSampleSize int = 2000  // unique values, ~16 KiB per metric
-	latencySampleSize int = 10000 // unique values, ~80 KiB
-	latencyConfig         = gm.Config{Percentiles: []float64{0.99, 0.999}}
-	medConfig             = gm.Config{Percentiles: []float64{0.5}}
+	latencyConfig = gm.Config{Percentiles: []float64{0.99, 0.999}}
+	medConfig     = gm.Config{Percentiles: []float64{0.5}}
 )
 
 // See ../metrics.go for docs of each metric. The number/order of these
