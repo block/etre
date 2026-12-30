@@ -69,7 +69,7 @@ func TestRevOrder(t *testing.T) {
 }
 
 func TestRevOrderPanicRRltQR(t *testing.T) {
-	recoverChan := make(chan interface{}, 1)
+	recoverChan := make(chan any, 1)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -99,7 +99,7 @@ func TestRevOrderPanicRRltQR(t *testing.T) {
 }
 
 func TestRevOrderPanicEvict(t *testing.T) {
-	recoverChan := make(chan interface{}, 1)
+	recoverChan := make(chan any, 1)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -148,7 +148,7 @@ func TestRevOrderIgnorePastRevs(t *testing.T) {
 	// the past rev instead of panicing. This is used in changestream.ServerStreamer
 	// because it has two inputs: events from the backlog (cdc.Store) and
 	// events from a MongoDB change stream. These two can overlap at the start.
-	recoverChan := make(chan interface{}, 1)
+	recoverChan := make(chan any, 1)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {

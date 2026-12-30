@@ -46,7 +46,7 @@ type server struct {
 var clientNo int
 
 func setupClient(t *testing.T, streamer changestream.Streamer) *server {
-	//etre.DebugEnabled = true
+	// etre.DebugEnabled = true
 	server := &server{
 		Mutex:         &sync.Mutex{},
 		doneChan:      make(chan struct{}),
@@ -56,7 +56,9 @@ func setupClient(t *testing.T, streamer changestream.Streamer) *server {
 		defer close(server.doneChan)
 		var upgrader = websocket.Upgrader{}
 		wsConn, err := upgrader.Upgrade(w, r, nil)
-		require.NoError(t, err)
+		if !assert.NoError(t, err) {
+			return
+		}
 
 		clientNo++
 		clientId := fmt.Sprintf("client%d", clientNo)
@@ -97,14 +99,14 @@ func TestClientWebsocketPingFromClient(t *testing.T) {
 	defer clientConn.Close()
 
 	srcTs := time.Now()
-	ping := map[string]interface{}{
+	ping := map[string]any{
 		"control": "ping",
 		"srcTs":   srcTs.UnixNano(),
 	}
 	err = clientConn.WriteJSON(ping)
 	require.NoError(t, err)
 
-	var pong map[string]interface{}
+	var pong map[string]any
 	err = clientConn.ReadJSON(&pong)
 	require.NoError(t, err)
 
@@ -112,7 +114,7 @@ func TestClientWebsocketPingFromClient(t *testing.T) {
 	dstTs, ok := pong["dstTs"]
 	require.True(t, ok, "dstTs not set in ping reply, expected a UnixNano value")
 	n := int64(dstTs.(float64)) // JSON numbers are floats, so convert to that first, then to int64
-	assert.True(t, n > srcTs.UnixNano(), "dstTs %d <= srcTs %d, expected it to be greater", n, srcTs.UnixNano())
+	assert.Greater(t, n, srcTs.UnixNano(), "dstTs %d <= srcTs %d, expected it to be greater", n, srcTs.UnixNano())
 }
 
 func TestClientWebsocketPingToClient(t *testing.T) {
@@ -141,7 +143,7 @@ func TestClientWebsocketPingToClient(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// Receive ping from Client
-	var msg map[string]interface{}
+	var msg map[string]any
 	err = clientConn.ReadJSON(&msg)
 	require.NoError(t, err)
 
@@ -149,7 +151,7 @@ func TestClientWebsocketPingToClient(t *testing.T) {
 	srcTs, ok := msg["srcTs"]
 	require.True(t, ok, "srcTs not set in ping message, expected a UnixNano value")
 	n := int64(srcTs.(float64)) // JSON numbers are floats, so convert to that first, then to int64
-	assert.True(t, n > startTs, "srcTs %d <= startTs %d, expected it to be greater", n, startTs)
+	assert.Greater(t, n, startTs, "srcTs %d <= startTs %d, expected it to be greater", n, startTs)
 
 	// Reply with pong, setting dstTs (we're the dst, Client was the src)
 	dstTs := time.Now()
@@ -185,14 +187,14 @@ func TestClientStreamer(t *testing.T) {
 	defer clientConn.Close()
 
 	startTs := 1
-	start := map[string]interface{}{
+	start := map[string]any{
 		"control": "start",
 		"startTs": startTs,
 	}
 	err = clientConn.WriteJSON(start)
 	require.NoError(t, err)
 
-	var ack map[string]interface{}
+	var ack map[string]any
 	err = clientConn.ReadJSON(&ack)
 	require.NoError(t, err)
 	assert.Equal(t, "start", ack["control"])
@@ -210,7 +212,7 @@ func TestClientStreamer(t *testing.T) {
 	}
 
 	var gotEvents []etre.CDCEvent
-	for i := 0; i < len(events); i++ {
+	for range events {
 		var recvdEvent etre.CDCEvent
 		err = clientConn.ReadJSON(&recvdEvent)
 		require.NoError(t, err)
@@ -222,7 +224,7 @@ func TestClientStreamer(t *testing.T) {
 	// it closes the chan it returned to Client (eventsChan) to signal to the
 	// Client to shut down.
 	close(eventsChan)
-	var errControl map[string]interface{}
+	var errControl map[string]any
 	err = clientConn.ReadJSON(&errControl)
 	require.NoError(t, err)
 	assert.Equal(t, "error", errControl["control"])
@@ -258,7 +260,7 @@ func TestClientInvalidMessageType(t *testing.T) {
 	err = clientConn.WriteJSON(invalidMessage)
 	require.NoError(t, err)
 
-	var errControl map[string]interface{}
+	var errControl map[string]any
 	err = clientConn.ReadJSON(&errControl)
 	require.NoError(t, err)
 	assert.Equal(t, "error", errControl["control"])
@@ -282,13 +284,13 @@ func TestClientInvalidMessageContent(t *testing.T) {
 	defer clientConn.Close()
 
 	// This would be valid except "control": "ping" is missing
-	ping := map[string]interface{}{
+	ping := map[string]any{
 		"srcTs": time.Now().UnixNano(),
 	}
 	err = clientConn.WriteJSON(ping)
 	require.NoError(t, err)
 
-	var errControl map[string]interface{}
+	var errControl map[string]any
 	err = clientConn.ReadJSON(&errControl)
 	require.NoError(t, err)
 	assert.Equal(t, "error", errControl["control"])
@@ -311,14 +313,14 @@ func TestClientClose(t *testing.T) {
 
 	// Start streamer so that goroutine is running
 	startTs := 1
-	start := map[string]interface{}{
+	start := map[string]any{
 		"control": "start",
 		"startTs": startTs,
 	}
 	err = clientConn.WriteJSON(start)
 	require.NoError(t, err)
 
-	var ack map[string]interface{}
+	var ack map[string]any
 	err = clientConn.ReadJSON(&ack)
 	require.NoError(t, err)
 	assert.Equal(t, "start", ack["control"])

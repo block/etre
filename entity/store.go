@@ -5,6 +5,7 @@ package entity
 import (
 	"context"
 	"errors"
+	"maps"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -190,7 +191,6 @@ func (s store) writeEntityToChannel(ctx context.Context, ch chan EntityResult, e
 	case ch <- EntityResult{Entity: entity}:
 		// Successfully wrote to the channel
 	}
-	return
 }
 
 func (s store) writeErrToChannel(ctx context.Context, ch chan EntityResult, err error) {
@@ -203,7 +203,6 @@ func (s store) writeErrToChannel(ctx context.Context, ch chan EntityResult, err 
 	case ch <- EntityResult{Err: err}:
 		// Successfully wrote to the channel
 	}
-	return
 }
 
 // CreateEntities inserts many entities into DB. This method allows for partial
@@ -315,7 +314,7 @@ func (s store) UpdateEntities(ctx context.Context, wo WriteOp, q query.Query, pa
 		var orig etre.Entity
 		err := c.FindOneAndUpdate(ctx, Filter(uq), updates, opts).Decode(&orig)
 		if err != nil {
-			if err == mongo.ErrNoDocuments {
+			if errors.Is(err, mongo.ErrNoDocuments) {
 				break
 			}
 			return diffs, s.dbError(ctx, err, "db-update")
@@ -368,7 +367,7 @@ func (s store) DeleteEntities(ctx context.Context, wo WriteOp, q query.Query) ([
 		var old etre.Entity
 		err := c.FindOneAndDelete(ctx, Filter(q)).Decode(&old)
 		if err != nil {
-			if err == mongo.ErrNoDocuments {
+			if errors.Is(err, mongo.ErrNoDocuments) {
 				break
 			}
 			return deleted, s.dbError(ctx, err, "db-delete")
@@ -413,19 +412,17 @@ func (s store) DeleteLabel(ctx context.Context, wo WriteOp, label string) (etre.
 
 	// Make the new Entity by copying the old and deleting the label
 	new := etre.Entity{}
-	for k, v := range old {
-		new[k] = v
-	}
+	maps.Copy(new, old)
 	delete(new, label)
 	// We need to increment "_rev" by one, but the type needs to match
 	// what it was on "old"
-	switch old["_rev"].(type) {
+	switch rev := old["_rev"].(type) {
 	case int:
-		new["_rev"] = old["_rev"].(int) + 1
+		new["_rev"] = rev + 1
 	case int32:
-		new["_rev"] = old["_rev"].(int32) + 1
+		new["_rev"] = rev + 1
 	case int64:
-		new["_rev"] = old["_rev"].(int64) + 1
+		new["_rev"] = rev + 1
 	default:
 		new["_rev"] = old.Rev() + 1
 	}
@@ -451,7 +448,7 @@ func (s store) dbError(ctx context.Context, err error, errType string) error {
 	if dupe := IsDupeKeyError(err); dupe != nil {
 		return DbError{Err: dupe, Type: "duplicate-entity"}
 	}
-	if err == mongo.ErrNoDocuments {
+	if errors.Is(err, mongo.ErrNoDocuments) {
 		return etre.ErrEntityNotFound
 	}
 	return DbError{Err: err, Type: errType}

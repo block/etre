@@ -19,17 +19,17 @@ type ecFactory struct{}
 func (f ecFactory) Make(ctx app.Context) (etre.EntityClient, error) {
 	retryWait, err := time.ParseDuration(ctx.Options.RetryWait)
 	if err != nil {
-		return nil, fmt.Errorf("invalid --retry-wait %s: %s\n", ctx.Options.RetryWait, err)
+		return nil, fmt.Errorf("invalid --retry-wait %s: %w\n", ctx.Options.RetryWait, err)
 	}
 
 	timeout, err := time.ParseDuration(ctx.Options.Timeout)
 	if err != nil {
-		return nil, fmt.Errorf("invalid --timeout %s: %s\n", ctx.Options.Timeout, err)
+		return nil, fmt.Errorf("invalid --timeout %s: %w\n", ctx.Options.Timeout, err)
 	}
 
 	queryTimeout, err := time.ParseDuration(ctx.Options.QueryTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("invalid --query-timeout %s: %s\n", ctx.Options.Timeout, err)
+		return nil, fmt.Errorf("invalid --query-timeout %s: %w\n", ctx.Options.Timeout, err)
 	}
 
 	httpClient := &http.Client{

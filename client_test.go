@@ -31,7 +31,7 @@ var (
 	gotBody   []byte
 
 	// Response to test
-	respData       interface{}
+	respData       any
 	respError      *etre.Error // if respData is nil
 	respStatusCode int
 )
@@ -71,7 +71,7 @@ func init() {
 			}
 		}
 		if bytes != nil {
-			w.Write(bytes)
+			_, _ = w.Write(bytes)
 		}
 	}))
 }
@@ -459,7 +459,7 @@ func TestUpdateOK(t *testing.T) {
 		Writes: []etre.Write{
 			{
 				URI: "http://localhost/entity/abc",
-				Diff: map[string]interface{}{
+				Diff: map[string]any{
 					"foo": "foo",
 				},
 			},
@@ -538,7 +538,7 @@ func TestUpdateOneOK(t *testing.T) {
 			{
 				EntityId: "abc",
 				URI:      "http://localhost/entity/abc",
-				Diff: map[string]interface{}{
+				Diff: map[string]any{
 					"foo": "foo",
 				},
 			},
@@ -572,7 +572,7 @@ func TestDeleteOK(t *testing.T) {
 			{
 				EntityId: "abc",
 				URI:      "http://localhost/entity/abc",
-				Diff: map[string]interface{}{
+				Diff: map[string]any{
 					"foo": "foo",
 				},
 			},
@@ -605,7 +605,7 @@ func TestDeleteWithSet(t *testing.T) {
 			{
 				EntityId: "abc",
 				URI:      "http://localhost/entity/abc",
-				Diff: map[string]interface{}{
+				Diff: map[string]any{
 					"foo": "foo",
 				},
 			},
@@ -648,7 +648,7 @@ func TestDeleteOneOK(t *testing.T) {
 			{
 				EntityId: "abc",
 				URI:      "http://localhost/entity/abc",
-				Diff: map[string]interface{}{
+				Diff: map[string]any{
 					"foo": "foo",
 				},
 			},
@@ -677,7 +677,7 @@ func TestDeleteOneWithSet(t *testing.T) {
 			{
 				EntityId: "abc",
 				URI:      "http://localhost/entity/abc",
-				Diff: map[string]interface{}{
+				Diff: map[string]any{
 					"foo": "foo",
 				},
 			},
@@ -732,7 +732,7 @@ func TestDeleteLabelOK(t *testing.T) {
 			{
 				EntityId: "abc",
 				URI:      "http://localhost/entity/abc",
-				Diff: map[string]interface{}{
+				Diff: map[string]any{
 					"foo": "foo",
 				},
 			},
@@ -765,20 +765,22 @@ func TestCDCClient(t *testing.T) {
 	// client and, if it's a CDC event, sent to the events chan returned by Start.
 	connChan := make(chan bool)
 	var wsConn *websocket.Conn
-	var gotStart map[string]interface{}
-	startAck := map[string]interface{}{
+	var gotStart map[string]any
+	startAck := map[string]any{
 		"control": "start",
 	}
 	wsHandler := func(w http.ResponseWriter, r *http.Request) {
 		var upgrader = websocket.Upgrader{}
 		var err error
 		wsConn, err = upgrader.Upgrade(w, r, nil)
-		require.NoError(t, err)
+		if !assert.NoError(t, err) {
+			return
+		}
 		defer wsConn.Close()
 		err = wsConn.ReadJSON(&gotStart)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		err = wsConn.WriteJSON(startAck)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		connChan <- true
 		<-connChan
 	}
@@ -819,13 +821,13 @@ func TestCDCClient(t *testing.T) {
 	// a time.Time type but startTs recv'ed is a string and startTs.String()
 	// is slightly different than the JSON-mashaled time string. So only
 	// way to be consistent is to cmp json marshaled to json marshaled.
-	v := map[string]interface{}{
+	v := map[string]any{
 		"control": "start",
 		"startTs": startTs.UnixNano() / int64(time.Millisecond),
 	}
 	bytes, _ := json.Marshal(v)
-	var expectStart map[string]interface{}
-	json.Unmarshal(bytes, &expectStart)
+	var expectStart map[string]any
+	require.NoError(t, json.Unmarshal(bytes, &expectStart))
 	assert.Equal(t, expectStart, gotStart)
 
 	// First, let's send the client a CDC event and make sure it sends via the
@@ -861,7 +863,7 @@ func TestCDCClient(t *testing.T) {
 	// Send client a ping control message (server -> client ping)
 	//
 
-	ping := map[string]interface{}{
+	ping := map[string]any{
 		"control": "ping",
 		"srcTs":   startTs.UnixNano(),
 	}
@@ -869,7 +871,7 @@ func TestCDCClient(t *testing.T) {
 		t.Fatal(err)
 		return
 	}
-	var pong map[string]interface{}
+	var pong map[string]any
 	if err := wsConn.ReadJSON(&pong); err != nil {
 		t.Fatal(err)
 		return
@@ -878,7 +880,7 @@ func TestCDCClient(t *testing.T) {
 
 	ts, ok := pong["dstTs"]
 	require.True(t, ok, "dstTs not set in ping reply, expected a UnixNano value")
-	assert.True(t, int64(ts.(float64)) > startTs.UnixNano(), "got ts %v <= sent ts %d, expected it to be greater", ts, startTs.UnixNano())
+	assert.Greater(t, int64(ts.(float64)), startTs.UnixNano(), "got ts %v <= sent ts %d, expected it to be greater", ts, startTs.UnixNano())
 
 	//
 	// Ping server (client -> server ping)
@@ -887,19 +889,19 @@ func TestCDCClient(t *testing.T) {
 	// Recv ping, wait 101ms, send pong
 	waitForPing := make(chan struct{})
 	go func() {
-		var ping map[string]interface{}
-		var err error
+		defer close(waitForPing)
+		var ping map[string]any
 
-		err = wsConn.ReadJSON(&ping)
-		require.NoError(t, err)
+		err := wsConn.ReadJSON(&ping)
+		if !assert.NoError(t, err) {
+			return
+		}
 
 		time.Sleep(101 * time.Millisecond)
 		ping["control"] = "pong"
 		ping["dstTs"] = time.Now().UnixNano()
 		err = wsConn.WriteJSON(ping)
-		require.NoError(t, err)
-
-		close(waitForPing)
+		assert.NoError(t, err)
 	}()
 
 	lag := ec.Ping(time.Duration(1 * time.Second))
@@ -918,7 +920,7 @@ func TestCDCClient(t *testing.T) {
 
 	// This should cause the client to close the connection, which we can detect
 	// by trying to read, which should return an error
-	errorMsg := map[string]interface{}{
+	errorMsg := map[string]any{
 		"control": "error",
 		"error":   "fake error",
 	}
@@ -927,7 +929,7 @@ func TestCDCClient(t *testing.T) {
 
 	// Give client a few milliseconds to shutdown
 	time.Sleep(500 * time.Millisecond)
-	var rand map[string]interface{} // shouldn't read random data
+	var rand map[string]any // shouldn't read random data
 	err = wsConn.ReadJSON(&rand)
 	require.Error(t, err)
 
@@ -936,8 +938,10 @@ func TestCDCClient(t *testing.T) {
 	assert.Contains(t, gotError, "fake error")
 }
 
+type testContextKey struct{}
+
 func testContext() context.Context {
-	return context.WithValue(context.Background(), "key", "test-context-"+time.Now().String())
+	return context.WithValue(context.Background(), testContextKey{}, "test-context-"+time.Now().String())
 }
 
 type rt struct {

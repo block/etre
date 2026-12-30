@@ -6,8 +6,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -314,7 +315,7 @@ func (c entityClient) EntityType() string {
 
 // write sends payload via method to endpoint, expecting n successful writes.
 // If n is -1, the number of writes is variable (bulk update or delete).
-func (c entityClient) write(ctx context.Context, payload interface{}, n int, method, endpoint string) (WriteResult, error) {
+func (c entityClient) write(ctx context.Context, payload any, n int, method, endpoint string) (WriteResult, error) {
 	var wr WriteResult
 
 	// If entities (insert and update), marshal them. If not (delete), pass nil.
@@ -323,7 +324,7 @@ func (c entityClient) write(ctx context.Context, payload interface{}, n int, met
 	if payload != nil {
 		bytes, err = json.Marshal(payload)
 		if err != nil {
-			return wr, fmt.Errorf("json.Marshal: %s", err)
+			return wr, fmt.Errorf("json.Marshal: %w", err)
 		}
 	}
 
@@ -354,7 +355,7 @@ func (c entityClient) write(ctx context.Context, payload interface{}, n int, met
 		}
 		wr = WriteResult{} // outer scope, reset on retry
 		if err := json.Unmarshal(bytes, &wr); err != nil {
-			return done, fmt.Errorf("json.Unmarshal: %s", err)
+			return done, fmt.Errorf("json.Unmarshal: %w", err)
 		}
 		Debug("write result: %+v", wr)
 		if resp.StatusCode == http.StatusNotFound {
@@ -391,7 +392,7 @@ func (c entityClient) do(ctx context.Context, method, endpoint string, payload [
 		req, err = http.NewRequestWithContext(ctx, method, url, nil)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("http.NewRequest: %s: %s", url, err)
+		return nil, nil, fmt.Errorf("http.NewRequest: %s: %w", url, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(VERSION_HEADER, VERSION)
@@ -407,18 +408,18 @@ func (c entityClient) do(ctx context.Context, method, endpoint string, payload [
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		Debug("httpClient.Do() error: %v", err)
-		if err, ok := err.(net.Error); ok && err.Timeout() {
+		if err, ok := errors.AsType[net.Error](err); ok && err.Timeout() {
 			return nil, nil, ErrClientTimeout
 		}
-		return nil, nil, fmt.Errorf("http.Client.Do: %s", err)
+		return nil, nil, fmt.Errorf("http.Client.Do: %w", err)
 	}
 	Debug("response: %+v", resp)
 
 	// Read API response
 	defer resp.Body.Close()
-	body, err := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return resp, nil, fmt.Errorf("ioutil.ReadAll: %s", err)
+		return resp, nil, fmt.Errorf("ioutil.ReadAll: %w", err)
 	}
 
 	return resp, body, nil
@@ -443,7 +444,7 @@ func readError(resp *http.Response, bytes []byte) (bool, error) {
 	// Response data should be an etre.Error
 	var errResp Error
 	if err := json.Unmarshal(bytes, &errResp); err != nil {
-		return done, fmt.Errorf("Server error: HTTP status %d, cannot decode response (%s): %s", resp.StatusCode, err, string(bytes))
+		return done, fmt.Errorf("Server error: HTTP status %d, cannot decode response (%w): %s", resp.StatusCode, err, string(bytes))
 	}
 	if errResp.Type == "" || errResp.Message == "" {
 		return done, fmt.Errorf("Server error: HTTP status %d, unknown response: %s", resp.StatusCode, string(bytes))

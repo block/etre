@@ -53,7 +53,7 @@ var (
 // Label _id cannot be set on insert. If set, Insert returns ErrIdSet. On update,
 // label _id must be set; if not, Update returns ErrIdNotSet. _id corresponds to
 // WriteResult.Writes[].Id.
-type Entity map[string]interface{}
+type Entity map[string]any
 
 func (e Entity) Id() string {
 	return e[META_LABEL_ID].(string)
@@ -122,17 +122,17 @@ func toInt64(v any) (int64, error) {
 	// we check for int and int32.
 	//
 	// We also need to check for float64 and float32, since json.Unmarshal might use this type.
-	switch v.(type) {
+	switch v := v.(type) {
 	case int64:
-		return v.(int64), nil
+		return v, nil
 	case int32:
-		return int64(v.(int32)), nil
+		return int64(v), nil
 	case int:
-		return int64(v.(int)), nil
+		return int64(v), nil
 	case float64:
-		return int64(v.(float64)), nil
+		return int64(v), nil
 	case float32:
-		return int64(v.(float32)), nil
+		return int64(v), nil
 	default:
 		return 0, fmt.Errorf("invalid type %T for int64 conversion", v)
 	}
@@ -155,13 +155,13 @@ func (e Entity) Set() Set {
 	}
 	if _, ok := e["_setSize"]; ok {
 		var size int
-		switch e["_setSize"].(type) {
+		switch v := e["_setSize"].(type) {
 		case int64:
-			size = int(e["_setSize"].(int64))
+			size = int(v)
 		case int32:
-			size = int(e["_setSize"].(int32))
+			size = int(v)
 		case int:
-			size = e["_setSize"].(int)
+			size = v
 		}
 		set.Size = size
 	}
@@ -198,12 +198,8 @@ func (e Entity) Labels() []string {
 // String returns the string value of the label. If the label is not set or
 // its value is not a string, an empty string is returned.
 func (e Entity) String(label string) string {
-	v := e[label]
-	switch v.(type) {
-	case string:
-		return v.(string)
-	}
-	return ""
+	s, _ := e[label].(string)
+	return s
 }
 
 // QueryFilter represents filtering options for EntityClient.Query().
@@ -255,7 +251,7 @@ type Error struct {
 	HTTPStatus int    `json:"httpStatus"` // HTTP status code
 }
 
-func (e Error) New(msgFmt string, msgArgs ...interface{}) Error {
+func (e Error) New(msgFmt string, msgArgs ...any) Error {
 	if msgFmt != "" {
 		e.Message = fmt.Sprintf(msgFmt, msgArgs...)
 	}
@@ -303,7 +299,7 @@ var (
 	debugLog     = log.New(os.Stderr, "DEBUG ", log.LstdFlags|log.Lmicroseconds)
 )
 
-func Debug(msg string, v ...interface{}) {
+func Debug(msg string, v ...any) {
 	if !DebugEnabled {
 		return
 	}

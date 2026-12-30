@@ -4,7 +4,7 @@ package config
 
 import (
 	"fmt"
-	"io/ioutil"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -86,13 +86,13 @@ func Load(file string, base Config) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	bytes, err := ioutil.ReadFile(file)
+	bytes, err := os.ReadFile(file)
 	if err != nil {
 		// err includes file name, e.g. "read config file: open <file>: no such file or directory"
-		return Config{}, fmt.Errorf("cannot read config file: %s", err)
+		return Config{}, fmt.Errorf("cannot read config file: %w", err)
 	}
 	if err := yaml.Unmarshal(bytes, &base); err != nil {
-		return Config{}, fmt.Errorf("cannot decode YAML in %s: %s", file, err)
+		return Config{}, fmt.Errorf("cannot decode YAML in %s: %w", file, err)
 	}
 	return base, nil
 }

@@ -5,8 +5,8 @@ package db
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"io/ioutil"
 	"log"
+	"os"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -81,7 +81,7 @@ func loadTLS(cfg config.DatasourceConfig) (*tls.Config, error) {
 
 		// Root CA
 		if cfg.TLSCA != "" {
-			caCert, err := ioutil.ReadFile(cfg.TLSCA)
+			caCert, err := os.ReadFile(cfg.TLSCA)
 			if err != nil {
 				return nil, err
 			}
@@ -98,7 +98,6 @@ func loadTLS(cfg config.DatasourceConfig) (*tls.Config, error) {
 				return nil, err
 			}
 			tlsConfig.Certificates = []tls.Certificate{cert}
-			tlsConfig.BuildNameToCertificate()
 			log.Println("TLS cert and key loaded")
 		}
 	} else {

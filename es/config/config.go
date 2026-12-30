@@ -6,7 +6,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -85,10 +84,10 @@ func ParseCommandLine(def Options) CommandLine {
 		os.Exit(1)
 	}
 	if err := p.Parse(os.Args[1:]); err != nil {
-		switch err {
-		case arg.ErrHelp:
+		switch {
+		case errors.Is(err, arg.ErrHelp):
 			c.Help = true
-		case arg.ErrVersion:
+		case errors.Is(err, arg.ErrVersion):
 			c.Version = true
 		default:
 			fmt.Printf("Error parsing command line: %s\n", err)
@@ -144,7 +143,7 @@ func Help() {
 
 func ParseConfigFiles(files string) Options {
 	var def Options
-	for _, file := range strings.Split(files, ",") {
+	for file := range strings.SplitSeq(files, ",") {
 		// If file starts with ~/, we need to expand this to the user home dir
 		// because this is a shell expansion, not something Go knows about.
 		if file[:2] == "~/" {
@@ -158,7 +157,7 @@ func ParseConfigFiles(files string) Options {
 			continue
 		}
 
-		bytes, err := ioutil.ReadFile(absfile)
+		bytes, err := os.ReadFile(absfile)
 		if err != nil {
 			etre.Debug("Cannot read config file %s: %s", file, err)
 			continue

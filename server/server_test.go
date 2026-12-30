@@ -53,8 +53,8 @@ func TestDBPlugin(t *testing.T) {
 func TestMapConfigACLRoles(t *testing.T) {
 	// Check the number of fields in both ACL structs. Any time one of them is edited, it is likely the other one needs to be updated as well.
 	// Testing the field counts ensures that any time someone edits one of these, they don't forget to update the other one (or this test) to match.
-	assert.Equal(t, 6, reflect.TypeOf(config.ACL{}).NumField(), "Wrong number of fields in config.ACL. Did you edit the class and forget to update the test?")
-	assert.Equal(t, 6, reflect.TypeOf(auth.ACL{}).NumField(), "Wrong number of fields in auth.ACL. Did you edit the class and forget to update the test?")
+	assert.Equal(t, 6, reflect.TypeFor[config.ACL]().NumField(), "Wrong number of fields in config.ACL. Did you edit the class and forget to update the test?")
+	assert.Equal(t, 6, reflect.TypeFor[auth.ACL]().NumField(), "Wrong number of fields in auth.ACL. Did you edit the class and forget to update the test?")
 
 	testCases := []struct {
 		name      string

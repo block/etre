@@ -5,6 +5,7 @@ package auth
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -38,8 +39,8 @@ func (m Manager) Authenticate(req *http.Request) (Caller, error) {
 		if caller.Trace == nil {
 			caller.Trace = map[string]string{}
 		}
-		keyValPairs := strings.Split(traceValue, ",")
-		for _, kv := range keyValPairs {
+		keyValPairs := strings.SplitSeq(traceValue, ",")
+		for kv := range keyValPairs {
 			p := strings.SplitN(kv, "=", 2)
 			if len(p) != 2 {
 				continue // bad value, ignore
@@ -111,10 +112,5 @@ func (m Manager) Authorize(caller Caller, a Action) error {
 }
 
 func inList(s string, l []string) bool {
-	for _, v := range l {
-		if s == v {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(l, s)
 }

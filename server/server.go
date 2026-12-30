@@ -45,10 +45,10 @@ func (s *Server) Boot(configFile string) error {
 	s.appCtx.ConfigFile = configFile
 	cfg, err := s.appCtx.Hooks.LoadConfig(s.appCtx)
 	if err != nil {
-		return fmt.Errorf("cannot load config: %s", err)
+		return fmt.Errorf("cannot load config: %w", err)
 	}
 	if err := config.Validate(cfg); err != nil {
-		return fmt.Errorf("invalid config: %s", err)
+		return fmt.Errorf("invalid config: %w", err)
 	}
 	s.appCtx.Config = cfg
 	log.Printf("Config: %+v", config.Redact(s.appCtx.Config))
@@ -62,7 +62,7 @@ func (s *Server) Boot(configFile string) error {
 		log.Printf("CDC enabled on %s.%s\n", cfg.Datasource.Database, config.CDC_COLLECTION)
 		cdcClient, err := s.appCtx.Plugins.DB.Connect(cfg.CDC.Datasource)
 		if err != nil {
-			return fmt.Errorf("cannot connect to CDC datasource: %s", err)
+			return fmt.Errorf("cannot connect to CDC datasource: %w", err)
 		}
 		s.cdcDbClient = cdcClient
 		cdcOpts := options.Collection().SetBSONOptions(&options.BSONOptions{ObjectIDAsHexString: true}) // Because etre.CDCEvent has string _id, not bson.ObjectID
@@ -92,7 +92,7 @@ func (s *Server) Boot(configFile string) error {
 	// //////////////////////////////////////////////////////////////////////
 	mainClient, err := s.appCtx.Plugins.DB.Connect(cfg.Datasource)
 	if err != nil {
-		return fmt.Errorf("cannot connect to main datasource: %s", err)
+		return fmt.Errorf("cannot connect to main datasource: %w", err)
 	}
 	s.mainDbClient = mainClient
 	coll := make(map[string]*mongo.Collection, len(cfg.Entity.Types))
@@ -107,7 +107,7 @@ func (s *Server) Boot(configFile string) error {
 	// //////////////////////////////////////////////////////////////////////
 	acls, err := MapConfigACLRoles(cfg.Security.ACL)
 	if err != nil {
-		return fmt.Errorf("invalid ACL role: %s", err)
+		return fmt.Errorf("invalid ACL role: %w", err)
 	}
 	s.appCtx.Auth = auth.NewManager(acls, s.appCtx.Plugins.Auth)
 
@@ -115,7 +115,7 @@ func (s *Server) Boot(configFile string) error {
 	// Metrics
 	// //////////////////////////////////////////////////////////////////////
 	if _, err := time.ParseDuration(s.appCtx.Config.Metrics.QueryLatencySLA); err != nil {
-		return fmt.Errorf("invalid config.metrics.query_latency_sla: %s: %s", s.appCtx.Config.Metrics.QueryLatencySLA, err)
+		return fmt.Errorf("invalid config.metrics.query_latency_sla: %s: %w", s.appCtx.Config.Metrics.QueryLatencySLA, err)
 	}
 
 	s.appCtx.MetricsStore = metrics.NewMemoryStore()

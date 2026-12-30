@@ -246,27 +246,29 @@ func Parse(selector string) ([]Requirement, error) {
 			}
 			req.val = strings.TrimSpace(selector[left:])
 		case state_space:
-			if req.Op != "" {
+			switch {
+			case req.Op != "":
 				return nil, fmt.Errorf("no value after op")
-			} else if req.Label != "" {
+			case req.Label != "":
 				req.Op = "exists"
-			} else {
+			default:
 				return nil, fmt.Errorf("empty string")
 			}
 		default:
 			return nil, fmt.Errorf("stopped parsing in %s", stateName[state])
 		}
 
-		if IsOp(rune(req.Op[0])) {
+		switch {
+		case IsOp(rune(req.Op[0])):
 			req.Values = []string{req.val}
-		} else if req.Op == "in" || req.Op == "notin" {
+		case req.Op == "in" || req.Op == "notin":
 			if len(req.val) < 3 {
 				return nil, fmt.Errorf("invalid [not]in value list: %s", req.val)
 			}
 			req.Values = strings.Split(req.val[1:len(req.val)-1], ",")
-		} else if req.Op == "exists" || req.Op == "notexists" {
+		case req.Op == "exists" || req.Op == "notexists":
 			// No values
-		} else {
+		default:
 			return nil, fmt.Errorf("invalid op: %s", req.Op)
 		}
 

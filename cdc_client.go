@@ -6,7 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/url"
 	"path"
 	"runtime"
@@ -113,11 +113,11 @@ func (c *cdcClient) Start(startTime time.Time) (<-chan CDCEvent, error) {
 	if err != nil {
 		if resp != nil {
 			defer resp.Body.Close()
-			body, _ := ioutil.ReadAll(resp.Body)
+			body, _ := io.ReadAll(resp.Body)
 			_, err = readError(resp, body)
 			return nil, err
 		}
-		return nil, fmt.Errorf("websocket.DefaultDialer.Dial(%s): %s", u.String(), err)
+		return nil, fmt.Errorf("websocket.DefaultDialer.Dial(%s): %w", u.String(), err)
 	}
 	c.wsConn = conn
 
@@ -127,7 +127,7 @@ func (c *cdcClient) Start(startTime time.Time) (<-chan CDCEvent, error) {
 	}
 
 	// Send start control message
-	start := map[string]interface{}{
+	start := map[string]any{
 		"control": "start",
 		"startTs": startTs,
 	}
@@ -142,7 +142,7 @@ func (c *cdcClient) Start(startTime time.Time) (<-chan CDCEvent, error) {
 	c.debug("waiting for start ack")
 	if err := c.wsConn.ReadJSON(&ack); err != nil {
 		c.wsConn.Close()
-		return nil, fmt.Errorf("wsConn.ReadJSON: %s", err)
+		return nil, fmt.Errorf("wsConn.ReadJSON: %w", err)
 	}
 	c.debug("start ack received: %#v", ack)
 	errMsg, ok := ack["error"]
@@ -171,7 +171,7 @@ func (c *cdcClient) Stop() {
 		return
 	}
 	if c.wsConn != nil {
-		c.wsConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "etre.CDCClient stopped"))
+		_ = c.wsConn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(1000, "etre.CDCClient stopped"))
 		c.wsConn.Close()
 	}
 	c.stopped = true
@@ -185,7 +185,7 @@ func (c *cdcClient) Ping(timeout time.Duration) Latency {
 	// and send() will do that for us.
 
 	var lag Latency
-	ping := map[string]interface{}{
+	ping := map[string]any{
 		"control": "ping",
 		"srcTs":   time.Now().UnixNano(),
 	}
@@ -257,7 +257,7 @@ func (c *cdcClient) recv() {
 			}
 		} else {
 			// It's not a CDC event, so it should be a control message
-			var msg map[string]interface{}
+			var msg map[string]any
 			if err = json.Unmarshal(bytes, &msg); err != nil {
 				return
 			}
@@ -275,7 +275,7 @@ func (c *cdcClient) recv() {
 
 // Handle a control message from the API. Returning an error causes the recv loop
 // to shutdown.
-func (c *cdcClient) control(msg map[string]interface{}, now time.Time) error {
+func (c *cdcClient) control(msg map[string]any, now time.Time) error {
 	c.debug("control call: %#v", msg)
 	defer c.debug("control return")
 
@@ -328,14 +328,14 @@ func (c *cdcClient) control(msg map[string]interface{}, now time.Time) error {
 	return nil
 }
 
-func (c *cdcClient) send(v interface{}) error {
+func (c *cdcClient) send(v any) error {
 	c.debug("send call")
 	defer c.debug("send return")
 	c.wsMutex.Lock()
 	defer c.wsMutex.Unlock()
-	c.wsConn.SetWriteDeadline(time.Now().Add(time.Duration(CDC_WRITE_TIMEOUT) * time.Second))
+	_ = c.wsConn.SetWriteDeadline(time.Now().Add(time.Duration(CDC_WRITE_TIMEOUT) * time.Second))
 	if err := c.wsConn.WriteJSON(v); err != nil {
-		return fmt.Errorf("c.wsConn.WriteJSON: %s", err)
+		return fmt.Errorf("c.wsConn.WriteJSON: %w", err)
 	}
 	return nil
 }
@@ -356,7 +356,7 @@ func (c *cdcClient) shutdown(err error) {
 	c.err = err
 }
 
-func (c *cdcClient) debug(msg string, v ...interface{}) {
+func (c *cdcClient) debug(msg string, v ...any) {
 	if !c.dbg {
 		return
 	}
@@ -389,7 +389,6 @@ func (c MockCDCClient) Stop() {
 	if c.StopFunc != nil {
 		c.StopFunc()
 	}
-	return
 }
 
 func (c MockCDCClient) Ping(timeout time.Duration) Latency {

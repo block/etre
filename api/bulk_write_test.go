@@ -127,7 +127,7 @@ func TestPostEntitiesErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateMany, IntVal: 1},
 		{Method: "Val", Metric: metrics.CreateBulk, IntVal: 3}, // len(testEntities)
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -163,7 +163,7 @@ func TestPostEntitiesErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateMany, IntVal: 1},
 		{Method: "Val", Metric: metrics.CreateBulk, IntVal: 2}, // len(entities)
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -196,7 +196,7 @@ func TestPostEntitiesErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateMany, IntVal: 1},
 		// {Method: "Val", Metric: metrics.CreateBulk, IntVal: 2}, // NOT created due to error:
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
@@ -225,7 +225,7 @@ func TestPostEntitiesErrors(t *testing.T) {
 		{Method: "Inc", Metric: metrics.Write, IntVal: 1},
 		{Method: "Inc", Metric: metrics.CreateMany, IntVal: 1},
 		// {Method: "Val", Metric: metrics.CreateBulk, IntVal: 2}, // NOT created due to error:
-		//{Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
+		// {Method: "Inc", Metric: metrics.Created, IntVal: 2}, // NOT created due to error:
 		{Method: "Inc", Metric: metrics.ClientError, IntVal: 1},
 		{Method: "Val", Metric: metrics.LatencyMs, IntVal: 0},
 	}
