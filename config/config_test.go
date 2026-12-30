@@ -3,6 +3,8 @@
 package config_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -104,4 +106,70 @@ func TestLoadTestACL(t *testing.T) {
 		},
 	}
 	assert.Equal(t, expect, got)
+}
+
+// TestLoadYAML locks in how config files are decoded, so that a different YAML
+// package or version can't change what an existing config file means.
+func TestLoadYAML(t *testing.T) {
+	tests := []struct {
+		name   string
+		yaml   string
+		expect func(*config.Config)
+	}{
+		{
+			name: "yes, no, on, and off are bools",
+			yaml: "cdc:\n  disabled: yes\nsecurity:\n  acl:\n  - role: a\n    admin: on\n    cdc: off\n  - role: b\n    admin: no\n",
+			expect: func(c *config.Config) {
+				c.CDC.Disabled = true
+				c.Security.ACL = []config.ACL{{Role: "a", Admin: true}, {Role: "b"}}
+			},
+		},
+		{
+			name:   "yes and numbers stay as written in strings",
+			yaml:   "entity:\n  types: [yes, 010, 1.0]\n",
+			expect: func(c *config.Config) { c.Entity.Types = []string{"yes", "010", "1.0"} },
+		},
+		{
+			name:   "leading zero is octal in ints",
+			yaml:   "entity:\n  batch_size: 010\n",
+			expect: func(c *config.Config) { c.Entity.BatchSize = 8 },
+		},
+		{
+			name:   "empty value clears the default",
+			yaml:   "server:\n  addr:\n",
+			expect: func(c *config.Config) { c.Server.Addr = "" },
+		},
+		{
+			name:   "empty section clears the defaults",
+			yaml:   "entity:\n",
+			expect: func(c *config.Config) { c.Entity = config.EntityConfig{} },
+		},
+		{
+			name:   "last duplicate key wins",
+			yaml:   "server:\n  addr: a\n  addr: b\n",
+			expect: func(c *config.Config) { c.Server.Addr = "b" },
+		},
+		{
+			name:   "unknown keys are ignored",
+			yaml:   "nope: 1\nserver:\n  addr: a\n",
+			expect: func(c *config.Config) { c.Server.Addr = "a" },
+		},
+		{
+			name:   "merge key",
+			yaml:   "x: &x\n  addr: a\nserver:\n  <<: *x\n  tls_cert: c\n",
+			expect: func(c *config.Config) { c.Server.Addr = "a"; c.Server.TLSCert = "c" },
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "etre.yaml")
+			require.NoError(t, os.WriteFile(file, []byte(tt.yaml), 0o600))
+			got, err := config.Load(file, config.Default())
+			require.NoError(t, err)
+
+			expect := config.Default()
+			tt.expect(&expect)
+			assert.Equal(t, expect, got)
+		})
+	}
 }
